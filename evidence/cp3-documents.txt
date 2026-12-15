@@ -1,0 +1,9 @@
+Timestamp: 2026-12-15T12:12:40.544179+00:00
+Real LiteLLM alias embed -> 384-dimensional local embeddings -> Qdrant
+
+[PASS] viewer role filter in Qdrant query; top-5=['DOC-CREDIT-01', 'DOC-CREDIT-03', 'DOC-AGENT-02', 'DOC-CREDIT-02', 'DOC-ORDER-01']
+[PASS] analyst role filter in Qdrant query; top-5=['DOC-CREDIT-01', 'DOC-CREDIT-03', 'DOC-ORDER-04', 'DOC-CREDIT-05', 'DOC-AGENT-02']
+[PASS] admin role filter in Qdrant query; top-5=['DOC-CREDIT-01', 'DOC-CREDIT-03', 'DOC-ORDER-04', 'DOC-CREDIT-05', 'DOC-AGENT-02']
+[PASS] 384 dimensions, 49 indexed docs; visible counts={'viewer': 35, 'analyst': 46, 'admin': 49}
+[PASS] Removed source document disappears from Silver and Qdrant
+[PASS] Original documents restored and reindexed

@@ -1,0 +1,11 @@
+.git
+.env
+*.env
+.llm.env
+.venv*
+.work
+.docker-data
+data/generated
+models
+**/__pycache__
+evidence

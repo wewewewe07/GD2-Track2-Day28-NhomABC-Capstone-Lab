@@ -2,7 +2,21 @@
 
 Nhóm 3–6 người dựng lại **toàn bộ** một nền tảng "trợ lý dữ liệu nội bộ" chạy bằng Docker Compose trên laptop, rồi nộp **link repo công khai** lên LMS.
 
-> Repo này **không chứa code chạy được**. Chỉ có đặc tả, pseudo code, hướng dẫn, bộ test chấp nhận (mô tả) và rubric. Compose, Dockerfile, SQL, Python, YAML cấu hình: nhóm tự viết.
+> Nhánh `feat/data-cdc-lakehouse` đã bổ sung phần **Data CP2–CP3**: bộ sinh dữ liệu, CDC, pipeline Delta, contract, Airflow và Qdrant. Khi chạy toàn hệ thống, ghép thêm Core, Agent và Observability từ các nhánh của nhóm. Đặc tả và pseudo code gốc vẫn được giữ để đối chiếu.
+
+## Phần Data đã triển khai
+
+Xem [docs/DATA-HANDOFF.md](docs/DATA-HANDOFF.md) để chạy, kiểm thử và ghép với Core/Agent. Data có 200 khách hàng, 2.000 đơn, 300 yêu cầu tín dụng và 49 tài liệu sinh xác định theo seed. Định nghĩa doanh thu: đơn `confirmed` **hoặc** `paid`.
+
+Kiểm thử riêng phần Data (Python 3.11+, không gọi API trả phí):
+
+```powershell
+python -m venv .venv-data
+.\.venv-data\Scripts\python.exe -m pip install -r services/pipeline/requirements.txt pytest==8.4.1
+.\.venv-data\Scripts\python.exe -m pytest tests/data -q
+```
+
+Sau khi ghép Platform Core: `python -X utf8 scripts/data/manage.py up`, rồi `python -X utf8 scripts/data/manage.py verify`. Các lệnh này chỉ kiểm phần Data; bộ chấp nhận Agent 10 case thuộc bước tích hợp CP7.
 
 ## Bài toán
 
