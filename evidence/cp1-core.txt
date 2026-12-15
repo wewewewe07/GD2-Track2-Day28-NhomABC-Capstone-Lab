@@ -1,0 +1,40 @@
+=== VIN-DAY28 PHASE 1 (CORE) VERIFICATION ===
+
+Timestamp: 2026-12-15T17:10:04.526825+07:00
+
+[PASS] Postgres + pgvector + wal_level + Least-Privilege Roles
+  /var/run/postgresql:5432 - accepting connections | wal_level=logical | pub=day28_publication | agent_app(INSERT credit_requests=t, DELETE=f, INSERT orders=f)
+  \dx output:
+List of installed extensions
+  Name   | Version |   Schema   |                     Description                      
+---------+---------+------------+------------------------------------------------------
+ plpgsql | 1.0     | pg_catalog | PL/pgSQL procedural language
+ vector  | 1.0.0   | public     | vector data type and ivfflat and hnsw access methods
+(2 rows)
+
+[PASS] MinIO live & 3 buckets (lake, artifacts, langfuse)
+  HTTP 200 | Buckets:
+[2026-12-15 09:31:24 UTC]     0B artifacts/
+[2026-12-15 09:31:24 UTC]     0B lake/
+[2026-12-15 09:31:25 UTC]     0B langfuse/
+
+[PASS] Qdrant API key enforcement
+  Without api-key -> HTTP 401 (Must provide an API key or an Authorization bearer [REDACTED]) | With api-key -> HTTP 200 ({"result":{"collections":[]},"status":"ok","time":0.000093625})
+
+[PASS] LiteLLM /health/liveliness & Wrong Key -> 401
+  /health/liveliness -> HTTP 200 ("I'm alive!") | Wrong key -> HTTP 401
+
+[PASS] LiteLLM -> vllm-embedding (alias 'embed', 384 dims)
+  HTTP 200 | vector_dim=384 | first_5=[0.10147, 0.13935, -0.2283, -0.01283, 0.20604]
+
+[PASS] LiteLLM Chat (alias 'llm')
+  HTTP 200 | model=gemini/gemini-3.5-flash-lite | reply='Thủ đô của Việt Nam là Hà Nội.'
+
+[PASS] LiteLLM Virtual Key Budget & Spend Tracking
+  key_alias=agent-api, max_budget=1.0, spend=5.439999999999999e-05 | LiteLLM_SpendLogs rows=3
+
+[PASS] LiteLLM Prometheus /metrics/ endpoint
+  HTTP 200 | litellm_* metric series count=303 | sample: ['litellm_accounting_pending 0.0', 'litellm_accounting_parked 0.0', 'litellm_accounting_oldest_pending_seconds 0.0']
+
+
+SUMMARY: 8 passed, 0 failed.
