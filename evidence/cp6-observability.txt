@@ -1,0 +1,21 @@
+=== VIN-DAY28 PHASE 6 (OBSERVABILITY) VERIFICATION ===
+
+Timestamp: 2026-12-15T17:56:03.423935+07:00
+
+[PASS] ClickHouse & Redis (Auth Enforced)
+  ClickHouse ping='Ok.' | Redis unauth='NOAUTH Authentication required.' | Redis auth='PONG'
+
+[PASS] Langfuse v3 Health, Headless Project Auth & OTel Trace Ingestion
+  Health HTTP 200 ({"status":"OK","version":"3.227.1"}) | Projects HTTP 200 | Traces API HTTP 200 | traces=5 ['litellm-acompletion', 'litellm-aembedding', 'litellm-aembedding', 'litellm-acompletion', 'litellm-aembedding']
+
+[PASS] Prometheus Scrape Targets Configuration & Live Health
+  Configured=10/10 | Active running targets UP=3/3 (total UP=3/10) | Status: agent-api=down, litellm=up, mcp-actions=down, mcp-data=down, mcp-knowledge=down, pipeline=down, prometheus=up, qdrant=up, research-agent=down, sandbox-runner=down
+
+[PASS] Prometheus SLO Recording & Alert Rules (Idle-Safe)
+  Recordings=['day28:agent_availability_1h', 'day28:agent_chats_1h', 'day28:agent_chats_5m', 'day28:agent_latency_p95_5m', 'day28:litellm_latency_p95_5m'] | Alerts={'AgentAvailabilitySLOBreach': 'inactive', 'AgentLatencyP95SLOBreach': 'inactive', 'PipelineStalled': 'firing', 'PipelineErrors': 'inactive', 'ScrapeDown': 'firing'}
+
+[PASS] Grafana Provisioned Datasource & >= 12 Panels Dashboard with Live Data
+  Health=200 | Datasource=200 | Dashboard=200 (panels=14 >= 12) | Live Grafana->Prometheus count(up)=10
+
+
+SUMMARY: 5 passed, 0 failed.

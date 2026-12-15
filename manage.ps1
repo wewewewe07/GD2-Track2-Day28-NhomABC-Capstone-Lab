@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory = $true, Position = 0)]
-    [ValidateSet("init-env", "models", "up", "up-core", "verify", "test", "stop", "status")]
+    [ValidateSet("init-env", "models", "up", "up-core", "up-obs", "verify", "verify-core", "verify-obs", "test", "stop", "status")]
     [string]$Target
 )
 
@@ -43,15 +43,25 @@ switch ($Target) {
     "up-core" {
         & $py scripts/up.py --profile core
     }
-    "verify" {
+    "up-obs" {
+        & $py scripts/up.py --profile core --profile observability
+    }
+    "verify-core" {
         & $py scripts/verify_core.py
     }
-    "test" {
-        if (Test-Path "tests/run_acceptance.py") {
-            & $py tests/run_acceptance.py
-        } else {
-            & $py scripts/verify_core.py
+    "verify-obs" {
+        & $py scripts/verify_observability.py
+    }
+    "verify" {
+        & $py scripts/verify_core.py
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        $runningObs = docker compose --env-file .env --env-file .llm.env --profile core --profile observability ps --status running --services 2>$null
+        if ($runningObs -contains "prometheus") {
+            & $py scripts/verify_observability.py
         }
+    }
+    "test" {
+        & $py tests/run_acceptance.py
     }
     "stop" {
         if ((Test-Path ".env") -and (Test-Path ".llm.env")) {

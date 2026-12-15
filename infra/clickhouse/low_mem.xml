@@ -1,0 +1,8 @@
+<clickhouse>
+    <!-- Tối ưu RAM cho laptop 16 GiB theo guides/00-SETUP-LAPTOP.md và TROUBLESHOOTING.md -->
+    <max_server_memory_usage>1288490188</max_server_memory_usage>
+    <mark_cache_size>134217728</mark_cache_size>
+    <uncompressed_cache_size>67108864</uncompressed_cache_size>
+    <index_mark_cache_size>33554432</index_mark_cache_size>
+    <mmap_cache_size>100</mmap_cache_size>
+</clickhouse>

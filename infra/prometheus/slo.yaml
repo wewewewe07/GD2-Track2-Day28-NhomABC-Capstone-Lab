@@ -1,0 +1,92 @@
+groups:
+  - name: day28_slo_recording
+    interval: 10s
+    rules:
+      - record: day28:agent_chats_1h
+        expr: sum(increase(day28_agent_chats_total[1h])) or vector(0)
+
+      - record: day28:agent_chats_5m
+        expr: sum(increase(day28_agent_chats_total[5m])) or vector(0)
+
+      - record: day28:agent_availability_1h
+        expr: >
+          (
+            sum(increase(day28_agent_chats_total{outcome="ok"}[1h]))
+            /
+            clamp_min(sum(increase(day28_agent_chats_total[1h])), 1)
+          ) or vector(1)
+
+      - record: day28:agent_latency_p95_5m
+        expr: >
+          histogram_quantile(
+            0.95,
+            sum by (le) (rate(day28_agent_chat_seconds_bucket[5m]))
+          )
+
+      - record: day28:litellm_latency_p95_5m
+        expr: >
+          histogram_quantile(
+            0.95,
+            sum by (le) (rate(litellm_request_total_latency_metric_bucket[5m]))
+          )
+
+  - name: day28_slo_alerts
+    interval: 10s
+    rules:
+      # 1. Availability < 99% trong 1 giờ (chỉ xét khi có >= 10 lượt chat/giờ để không báo sai lúc nhàn rỗi)
+      - alert: AgentAvailabilitySLOBreach
+        expr: (day28:agent_chats_1h >= 10) and (day28:agent_availability_1h < 0.99)
+        for: 1m
+        labels:
+          severity: critical
+          plane: agent
+        annotations:
+          summary: "Agent availability dưới ngưỡng SLO 99% trong 1 giờ qua"
+          description: "Tỷ lệ chat thành công hiện tại={{ $value | humanizePercentage }} (tổng >= 10 lượt chat/1h)."
+
+      # 2. Latency p95 > 20s trong 5 phút (chỉ xét khi có >= 5 lượt chat/5m để không báo sai lúc nhàn rỗi)
+      - alert: AgentLatencyP95SLOBreach
+        expr: (day28:agent_chats_5m >= 5) and (day28:agent_latency_p95_5m > 20)
+        for: 1m
+        labels:
+          severity: warning
+          plane: agent
+        annotations:
+          summary: "Độ trễ p95 của Agent vượt ngưỡng SLO 20 giây"
+          description: "Độ trễ p95 trong 5 phút qua là {{ $value | humanizeDuration }}."
+
+      # 3. Nhịp tim Airflow / Pipeline: bước bronze không có lần 'ok' nào trong 15 phút (KHÔNG đo từ lần publish cuối)
+      - alert: PipelineStalled
+        expr: >
+          (up{job="pipeline"} == 0)
+          or
+          ((sum(increase(day28_pipeline_steps_total{step="bronze",outcome="ok"}[15m])) or vector(0)) == 0)
+        for: 1m
+        labels:
+          severity: critical
+          plane: data
+        annotations:
+          summary: "Pipeline CDC bị đình trệ (không có nhịp tim bước bronze thành công trong 15 phút)"
+          description: "Kiểm tra Airflow scheduler hoặc service pipeline (up==0 hoặc không có bronze ok trong 15m)."
+
+      # 4. Pipeline có bước bị lỗi / vi phạm hợp đồng trong 10 phút gần nhất
+      - alert: PipelineErrors
+        expr: sum(increase(day28_pipeline_steps_total{outcome=~"error|failed|contract_failed"}[10m])) > 0
+        for: 30s
+        labels:
+          severity: warning
+          plane: data
+        annotations:
+          summary: "Pipeline xuất hiện lỗi hoặc vi phạm Data Contract trong 10 phút qua"
+          description: "Số lần bước pipeline thất bại trong 10 phút qua: {{ $value }}."
+
+      # 5. Bất kỳ target nào trong 10 service bị sập quá 1 phút
+      - alert: ScrapeDown
+        expr: up == 0
+        for: 1m
+        labels:
+          severity: critical
+          plane: platform
+        annotations:
+          summary: "Target {{ $labels.job }} ({{ $labels.instance }}) không phản hồi scrape"
+          description: "Prometheus không thu thập được metrics từ {{ $labels.job }} liên tục trong 1 phút."

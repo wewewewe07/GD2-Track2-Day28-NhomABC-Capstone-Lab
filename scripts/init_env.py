@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Idempotent generator for .env and .llm.env (random secrets >= 32 hex chars, chmod 600)."""
+"""Idempotent generator for .env, .llm.env, and .work/qdrant_bearer_token (random secrets, chmod 600)."""
 from __future__ import annotations
 
 import os
@@ -11,8 +11,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 ENV_PATH = ROOT / ".env"
 LLM_ENV_PATH = ROOT / ".llm.env"
+WORK_DIR = ROOT / ".work"
+QDRANT_TOKEN_FILE = WORK_DIR / "qdrant_bearer_token"
 
-SECRET_KEYS = [
+SECRET_KEYS_32 = [
     "PG_ADMIN_PASSWORD",
     "CDC_PASSWORD",
     "INGEST_DB_PASSWORD",
@@ -30,6 +32,18 @@ SECRET_KEYS = [
     "ANALYST_PASSWORD",
     "VIEWER_PASSWORD",
     "REDIS_PASSWORD",
+    "CLICKHOUSE_PASSWORD",
+    "GRAFANA_ADMIN_PASSWORD",
+    "LANGFUSE_SALT",
+    "LANGFUSE_NEXTAUTH_SECRET",
+    "LANGFUSE_ADMIN_PASSWORD",
+]
+
+LITELLM_SERVICE_KEYS = [
+    "LITELLM_KEY_AGENT",
+    "LITELLM_KEY_RESEARCH",
+    "LITELLM_KEY_KNOWLEDGE",
+    "LITELLM_KEY_PIPELINE",
 ]
 
 
@@ -47,7 +61,6 @@ def parse_env_file(path: Path) -> dict[str, str]:
 
 
 def default_models_dir() -> str:
-    # Nếu chạy trên Windows mà ổ hiện tại còn < 6 GiB nhưng ổ D:\ còn rộng, tự trỏ sang D:/day28_models để tránh đầy ổ C:\
     if os.name == "nt":
         try:
             free_here = shutil.disk_usage(ROOT).free
@@ -55,7 +68,7 @@ def default_models_dir() -> str:
             if free_here < 6 * (1024**3) and d_drive.exists() and shutil.disk_usage(d_drive).free > 15 * (1024**3):
                 target = Path("D:/day28_models")
                 target.mkdir(parents=True, exist_ok=True)
-                print(f"[init-env] Cảnh báo: ổ chứa repo còn trống ít (<6 GiB). Tự động đặt MODELS_DIR=D:/day28_models")
+                print("[init-env] Cảnh báo: ổ chứa repo còn trống ít (<6 GiB). Tự động đặt MODELS_DIR=D:/day28_models")
                 return "D:/day28_models"
         except OSError:
             pass
@@ -73,18 +86,37 @@ def ensure_env() -> None:
     existing = parse_env_file(ENV_PATH)
     changed = not ENV_PATH.exists()
 
-    for key in SECRET_KEYS:
+    for key in SECRET_KEYS_32:
         if not existing.get(key):
             existing[key] = secrets.token_hex(16)
             changed = True
 
-    if not existing.get("LITELLM_MASTER_KEY") or not existing["LITELLM_MASTER_KEY"].startswith("sk-"):
+    # Langfuse v3 yêu cầu ENCRYPTION_KEY đúng 64 ký tự hex (256-bit)
+    enc = existing.get("LANGFUSE_ENCRYPTION_KEY", "")
+    if len(enc) != 64:
+        existing["LANGFUSE_ENCRYPTION_KEY"] = secrets.token_hex(32)
+        changed = True
+
+    if not existing.get("LANGFUSE_PUBLIC_KEY", "").startswith("pk-lf-"):
+        existing["LANGFUSE_PUBLIC_KEY"] = "pk-lf-" + secrets.token_hex(16)
+        changed = True
+
+    if not existing.get("LANGFUSE_SECRET_KEY", "").startswith("sk-lf-"):
+        existing["LANGFUSE_SECRET_KEY"] = "sk-lf-" + secrets.token_hex(16)
+        changed = True
+
+    if not existing.get("LITELLM_MASTER_KEY", "").startswith("sk-"):
         existing["LITELLM_MASTER_KEY"] = "sk-" + secrets.token_hex(20)
         changed = True
 
     if not existing.get("LITELLM_SALT_KEY"):
         existing["LITELLM_SALT_KEY"] = "sk-salt-" + secrets.token_hex(16)
         changed = True
+
+    for sk_key in LITELLM_SERVICE_KEYS:
+        if not existing.get(sk_key, "").startswith("sk-"):
+            existing[sk_key] = "sk-" + secrets.token_hex(16)
+            changed = True
 
     defaults = {
         "MINIO_ROOT_USER": "minioadmin",
@@ -106,6 +138,13 @@ def ensure_env() -> None:
         print(f"[init-env] Đã khởi tạo/cập nhật {ENV_PATH.name} (idempotent).")
     else:
         print(f"[init-env] Giữ nguyên {ENV_PATH.name} hiện có.")
+
+    # Đồng bộ file bearer token cho Prometheus scrape Qdrant (không xuống dòng thừa)
+    WORK_DIR.mkdir(parents=True, exist_ok=True)
+    qdrant_key = existing["QDRANT_API_KEY"]
+    if not QDRANT_TOKEN_FILE.is_file() or QDRANT_TOKEN_FILE.read_text(encoding="utf-8") != qdrant_key:
+        QDRANT_TOKEN_FILE.write_text(qdrant_key, encoding="utf-8")
+        chmod_600(QDRANT_TOKEN_FILE)
 
     if not LLM_ENV_PATH.exists():
         llm_template = (
