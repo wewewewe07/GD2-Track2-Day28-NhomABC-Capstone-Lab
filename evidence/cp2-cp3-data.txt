@@ -1,12 +1,12 @@
-Timestamp: 2026-12-15T12:22:13.212269+00:00
+Timestamp: 2026-12-15T15:43:31.395703+00:00
 Backend: real Postgres -> Debezium -> Kafka -> Delta on MinIO
 
-[PASS] CP2 initial snapshot: source={"accounts" : 200, "orders" : 2000, "credit_requests" : 300}; Bronze rows=2512
+[PASS] CP2 initial snapshot: source={"accounts" : 200, "orders" : 2000, "credit_requests" : 304}; Bronze rows=2504
 [PASS] Documents -> LiteLLM embed (384 dims) -> Qdrant: 49 documents
-[PASS] CDC update -> Gold v9 -> serving; independent revenue=1037000000
-[PASS] Over-ceiling contract 422; Gold remains v9; failed=[{'name': 'credit_segment_ceiling', 'violations': 1}]
+[PASS] CDC update -> Gold v5 -> serving; independent revenue=1037000000
+[PASS] Over-ceiling contract 422; Gold remains v5; failed=[{'name': 'credit_segment_ceiling', 'violations': 1}]
 [PASS] Source repaired -> contract passes -> Gold publishes again
-[PASS] Replay twice: Bronze=2515 rows and manifest unchanged
+[PASS] Replay twice: Bronze=2507 rows and manifest unchanged
 [PASS] Temporary customer INSERT + DELETE propagates to Silver/Gold/serving
 [PASS] OpenLineage START/COMPLETE/FAIL and rowCount available
 PASS: CP2/CP3 data path. Airflow DAG behavior/semantic retrieval require separate checks.

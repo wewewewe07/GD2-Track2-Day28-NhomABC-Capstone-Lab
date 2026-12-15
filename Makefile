@@ -1,7 +1,7 @@
 PYTHON ?= $(shell command -v python3 2>/dev/null || echo python)
 COMPOSE = docker compose --env-file .env --env-file .llm.env
 
-.PHONY: init-env models up up-core up-obs verify verify-core verify-obs test stop status
+.PHONY: init-env models up up-core up-data up-obs verify verify-core verify-obs test stop status
 
 init-env:
 	$(PYTHON) scripts/init_env.py
@@ -14,6 +14,9 @@ up: init-env
 
 up-core: init-env
 	$(PYTHON) scripts/up.py --profile core
+
+up-data: init-env
+	$(PYTHON) scripts/up.py --profile core --profile data
 
 up-obs: init-env
 	$(PYTHON) scripts/up.py --profile core --profile observability
@@ -46,3 +49,5 @@ status:
 	else \
 		docker compose ps; \
 	fi
+
+include Makefile.data

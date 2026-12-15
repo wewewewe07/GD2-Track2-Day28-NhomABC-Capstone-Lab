@@ -28,6 +28,8 @@ VIRTUAL_KEY_SPECS = [
 
 def compose_cmd(*args: str, profiles: list[str] | None = None) -> list[str]:
     cmd = ["docker", "compose", "--env-file", str(ENV_PATH), "--env-file", str(LLM_ENV_PATH)]
+    if parse_env_file(ENV_PATH).get("DATA_EMBEDDING_BACKEND") == "tei":
+        cmd.extend(["-f", str(ROOT / "docker-compose.yml"), "-f", str(ROOT / "compose.embedding-cpu.yml")])
     if profiles:
         for p in profiles:
             cmd.extend(["--profile", p])
@@ -249,6 +251,95 @@ def ensure_minio_buckets() -> None:
     raise RuntimeError("Không thể khởi tạo bucket MinIO sau 6 lần thử.")
 
 
+def http_json(
+    method: str,
+    url: str,
+    headers: dict[str, str] | None = None,
+    body: dict | None = None,
+    timeout: int = 120,
+) -> tuple[int, dict]:
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    req_headers = dict(headers or {})
+    if data is not None:
+        req_headers.setdefault("Content-Type", "application/json")
+    req = urllib.request.Request(url, data=data, method=method, headers=req_headers)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read().decode("utf-8", errors="replace")
+            return resp.status, (json.loads(raw) if raw else {})
+    except urllib.error.HTTPError as exc:
+        raw = exc.read().decode("utf-8", errors="replace") if exc.fp else ""
+        try:
+            parsed = json.loads(raw) if raw else {"error": str(exc)}
+        except json.JSONDecodeError:
+            parsed = {"error": raw}
+        return exc.code, parsed
+
+
+def ensure_data_bootstrapped(env: dict[str, str]) -> None:
+    """Idempotently publish initial Gold lakehouse & Qdrant docs on a fresh stack."""
+    pipe_base = "http://127.0.0.1:28116"
+    pipe_headers = {"Authorization": f"Bearer {env['PIPELINE_TOKEN']}"}
+    qdrant_headers = {"api-key": env["QDRANT_API_KEY"]}
+
+    pub_code, _ = http_json("GET", f"{pipe_base}/publication", headers=pipe_headers, timeout=15)
+    q_code, q_body = http_json(
+        "POST",
+        "http://127.0.0.1:28107/collections/docs/points/count",
+        headers=qdrant_headers,
+        body={"exact": True},
+        timeout=15,
+    )
+    docs_count = (q_body.get("result") or {}).get("count", 0) if q_code == 200 else 0
+
+    if pub_code == 200 and docs_count > 0:
+        print(f"[up] Gold lakehouse đã publish và Qdrant 'docs' đã có {docs_count} tài liệu.")
+        return
+
+    run_id = f"up-bootstrap-{int(time.time())}"
+    if pub_code != 200:
+        print("[up] Khởi tạo dữ liệu lần đầu: chờ Debezium snapshot -> Bronze -> Gold ...", flush=True)
+        deadline = time.time() + 150
+        rows = 0
+        while time.time() < deadline:
+            b_code, _ = http_json("POST", f"{pipe_base}/steps/bronze", headers=pipe_headers, body={"airflow_run_id": run_id}, timeout=60)
+            if b_code == 200:
+                t_code, t_body = http_json("GET", f"{pipe_base}/tables", headers=pipe_headers, timeout=15)
+                rows = ((t_body.get("bronze/cdc") or {}).get("rows", 0)) if t_code == 200 else 0
+                if rows >= 2500:
+                    break
+            time.sleep(2)
+        if rows < 2500:
+            raise TimeoutError(f"Snapshot CDC ban đầu chưa đủ 2500 dòng trong Bronze (hiện có {rows}).")
+        for step_name in ("silver", "contract", "gold", "publish"):
+            code, body = http_json(
+                "POST",
+                f"{pipe_base}/steps/{step_name}",
+                headers=pipe_headers,
+                body={"airflow_run_id": run_id},
+                timeout=180,
+            )
+            if code != 200:
+                raise RuntimeError(f"Pipeline step '{step_name}' thất bại khi bootstrap (HTTP {code}): {body}")
+        print(f"[up] Đã publish Gold lakehouse + serving Postgres từ {rows} dòng Bronze.")
+
+    if docs_count == 0:
+        print("[up] Khởi tạo chỉ mục tài liệu: docs_bronze -> embed (LiteLLM) -> Qdrant ...", flush=True)
+        last_rows = 0
+        for step_name in ("docs_bronze", "docs_silver", "docs_contract", "docs_embed"):
+            code, body = http_json(
+                "POST",
+                f"{pipe_base}/steps/{step_name}",
+                headers=pipe_headers,
+                body={"airflow_run_id": run_id},
+                timeout=240,
+            )
+            if code != 200:
+                raise RuntimeError(f"Pipeline step '{step_name}' thất bại khi bootstrap (HTTP {code}): {body}")
+            last_rows = body.get("rows", last_rows)
+        print(f"[up] Đã nạp {last_rows} tài liệu vào Qdrant collection 'docs'.")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Bring up vin-day28 stack idempotently.")
     parser.add_argument(
@@ -298,15 +389,30 @@ def main() -> int:
     if "vllm-embedding" in svcs:
         wait_for_service_healthy("vllm-embedding", timeout_sec=300)
 
+    # Khởi động Langfuse, LiteLLM (gateway) và Kafka/Connect trước khi cấp virtual key và bật pipeline/agents
+    phase2_targets = [s for s in ("langfuse-worker", "langfuse-web", "litellm", "kafka", "connect") if s in svcs]
+    if phase2_targets:
+        run_with_retry(compose_cmd("up", "-d", *phase2_targets, profiles=profiles))
+    for svc_name, wait_sec in (("langfuse-worker", 180), ("langfuse-web", 240), ("litellm", 180), ("kafka", 180), ("connect", 180)):
+        if svc_name in svcs:
+            wait_for_service_healthy(svc_name, timeout_sec=wait_sec)
+
+    if "litellm" in svcs:
+        ensure_litellm_virtual_keys(env)
+
+    # Bật pipeline (cùng seed-data & register-cdc) và bootstrap Gold/Qdrant trước khi bật Airflow scheduler & agents
+    if "pipeline" in svcs:
+        run_with_retry(compose_cmd("up", "-d", "pipeline", profiles=profiles))
+        wait_for_service_healthy("pipeline", timeout_sec=240)
+        ensure_data_bootstrapped(env)
+
     run_with_retry(compose_cmd("up", "-d", profiles=profiles))
 
     for ordered_svc, wait_sec in (
-        ("langfuse-worker", 180),
-        ("langfuse-web", 240),
-        ("litellm", 180),
+        ("airflow", 240),
+        ("airflow-scheduler", 240),
         ("prometheus", 120),
         ("grafana", 120),
-        ("pipeline", 180),
         ("mcp-data", 120),
         ("mcp-knowledge", 120),
         ("mcp-actions", 120),
@@ -316,9 +422,6 @@ def main() -> int:
     ):
         if ordered_svc in svcs:
             wait_for_service_healthy(ordered_svc, timeout_sec=wait_sec)
-
-    if "litellm" in svcs:
-        ensure_litellm_virtual_keys(env)
 
     print("[up] Hoàn tất! Hệ thống đã sẵn sàng.")
     return 0

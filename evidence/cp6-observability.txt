@@ -1,21 +1,24 @@
 === VIN-DAY28 PHASE 6 (OBSERVABILITY) VERIFICATION ===
 
-Timestamp: 2026-12-15T20:36:22.774049+07:00
+Timestamp: 2026-12-15T22:23:40.625187+07:00
 
 [PASS] ClickHouse & Redis (Auth Enforced)
   ClickHouse ping='Ok.' | Redis unauth='NOAUTH Authentication required.' | Redis auth='PONG'
 
 [PASS] Langfuse v3 Health, Headless Project Auth & Fresh OTel Trace Ingestion
-  Health HTTP 200 ({"status":"OK","version":"3.227.1"}) | Embed HTTP 200 | Projects HTTP 200 | Traces API HTTP 200 | new_traces=[('litellm-aembedding', 'e8f9f3c0d48a5adb9d2575b3f91a832b'), ('litellm-acompletion', 'b5b51dd994b39c173913c3e9bf6aeca5')]
+  Health HTTP 200 ({"status":"OK","version":"3.227.1"}) | Embed HTTP 200 | Projects HTTP 200 | Traces API HTTP 200 | new_traces=[('litellm-aembedding', 'eb5803496240c2979997e198944538f9')]
 
 [PASS] Prometheus Scrape Targets Configuration & Live Health
-  Configured=10/10 | Active running targets UP=3/3 (total UP=3/10) | Status: agent-api=down, litellm=up, mcp-actions=down, mcp-data=down, mcp-knowledge=down, pipeline=down, prometheus=up, qdrant=up, research-agent=down, sandbox-runner=down
+  Configured=10/10 | Active running targets UP=10/10 (total UP=10/10) | Status: agent-api=up, litellm=up, mcp-actions=up, mcp-data=up, mcp-knowledge=up, pipeline=up, prometheus=up, qdrant=up, research-agent=up, sandbox-runner=up
 
 [PASS] Prometheus SLO Recording & Alert Rules (Idle-Safe)
-  Recordings=['day28:agent_availability_1h', 'day28:agent_chats_1h', 'day28:agent_chats_5m', 'day28:agent_latency_p95_5m', 'day28:litellm_latency_p95_5m'] | Alerts={'AgentAvailabilitySLOBreach': 'inactive', 'AgentLatencyP95SLOBreach': 'inactive', 'PipelineStalled': 'pending', 'PipelineErrors': 'inactive', 'ScrapeDown': 'pending'}
+  Recordings=['day28:agent_availability_1h', 'day28:agent_chats_1h', 'day28:agent_chats_5m', 'day28:agent_latency_p95_5m', 'day28:litellm_latency_p95_5m'] | Alerts={'AgentAvailabilitySLOBreach': 'inactive', 'AgentLatencyP95SLOBreach': 'inactive', 'PipelineStalled': 'inactive', 'PipelineErrors': 'inactive', 'ScrapeDown': 'inactive'}
 
 [PASS] Grafana Provisioned Datasource & >= 12 Panels Dashboard with Live Data
   Health=200 | Datasource=200 | Dashboard=200 (panels=14 >= 12) | Live Grafana->Prometheus count(up)=10
 
+[PASS] Pipeline Stop/Start Alert Transition (ScrapeDown{job='pipeline'})
+  initial=inactive -> transitioned_to_pending_or_firing=True -> recovered_inactive=True
 
-SUMMARY: 5 passed, 0 failed.
+
+SUMMARY: 6 passed, 0 failed.
