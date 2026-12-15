@@ -11,7 +11,7 @@ x-airflow-env: &airflow-env
   AIRFLOW__CORE__LOAD_EXAMPLES: 'false'
   AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: 'false'
   AIRFLOW__CORE__PARALLELISM: '2'
-  AIRFLOW__CORE__FERNET_KEY: ''
+  AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY:?Run scripts/data/init_env.py before starting Airflow}
   AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:${AIRFLOW_DB_PASSWORD}@postgres:5432/airflow
   AIRFLOW__WEBSERVER__SECRET_KEY: ${JWT_SECRET}
   AIRFLOW__WEBSERVER__EXPOSE_CONFIG: 'false'
@@ -138,6 +138,7 @@ services:
     depends_on:
       register-cdc: {condition: service_completed_successfully}
       minio: {condition: service_healthy}
+      litellm: {condition: service_healthy}
     healthcheck:
       test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health',timeout=3)"]
       interval: 10s

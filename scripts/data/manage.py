@@ -8,6 +8,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from data_env import ensure_data_env
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -57,6 +59,15 @@ def main():
     if not env.get("LITELLM_KEY_PIPELINE") and vkeys.get("PIPELINE_LITELLM_KEY"):
         environment["LITELLM_KEY_PIPELINE"] = vkeys["PIPELINE_LITELLM_KEY"]
     if args.action == "up":
+        # Validate or generate encryption BEFORE Compose parses its required env var.
+        subprocess.run(
+            [sys.executable, "-X", "utf8", "scripts/init_env.py"],
+            cwd=ROOT,
+            env=environment,
+            check=True,
+        )
+        environment["AIRFLOW_FERNET_KEY"] = ensure_data_env(ROOT)
+        env = read_env(ROOT / ".env")
         if env.get("DATA_EMBEDDING_BACKEND") == "tei":
             environment["COMPOSE_FILE"] = os.pathsep.join(
                 str(ROOT / file)

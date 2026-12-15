@@ -1,0 +1,9 @@
+Timestamp: 2026-12-15T13:50:30.284297+00:00
+Project: day28-pr4-review, NEW volumes, current Core/Observability branch + Data overlay
+
+[PASS] Resolved Compose: LiteLLM healthy -> pipeline -> scheduler; all Airflow services read the same nonempty env key
+[PASS] Fernet init rerun twice: existing key and Core settings unchanged
+[PASS] Controlled restart events: LiteLLM healthy before pipeline start before scheduler start (live event capture)
+[PASS] Real Airflow Variable encrypted in metadata DB and decrypted after container restart
+[PASS] Real documents DAG: 4/4 tasks success, docs_embed succeeded with no pipeline step errors
+[PASS] Offline regression: evidence/pr4-review-tests.xml, 27 passed

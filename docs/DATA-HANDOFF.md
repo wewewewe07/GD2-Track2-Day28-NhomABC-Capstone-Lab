@@ -14,6 +14,7 @@ Phạm vi nhánh `feat/data-cdc-lakehouse`: dữ liệu nguồn, CDC thật, Del
 | `contracts/silver.yaml` | 31 kiểm tra SQL (25 dữ liệu, 6 tài liệu). Mỗi SQL trả số dòng vi phạm; 0 mới được đi tiếp. |
 | `airflow/dags/day28_pipeline.py` | DAG `day28_cdc_lakehouse` mỗi phút; `day28_documents_qdrant` mỗi 10 phút. |
 | `scripts/data/manage.py` | Lệnh up/status/stop/bootstrap/verify trên Windows và Linux. |
+| `scripts/data/init_env.py`, `data_env.py` | Sinh Fernet key một lần vào `.env` đã gitignore; kiểm định dạng và giữ nguyên khóa khi chạy lại. |
 | `scripts/data/verify.py` | Kiểm thật snapshot, update -> Gold/serving, contract fail/repair, replay hai lần, xóa khách tạm, lineage. Khôi phục dữ liệu thử khi lỗi. |
 | `tests/data/` | Test trên Delta + DuckDB thật; adapter DB/Kafka/embedding được thay bằng đầu vào kiểm soát khi chạy offline. |
 
@@ -23,15 +24,20 @@ Nhánh này bắt đầu từ `main` để PR chỉ chứa phần Data. Cần gh
 
 ```powershell
 python -X utf8 scripts/init_env.py
+python -X utf8 scripts/data/init_env.py
 python -X utf8 scripts/data/manage.py up
 python -X utf8 scripts/data/manage.py bootstrap
 python -X utf8 scripts/data/manage.py verify
 python -X utf8 scripts/data/manage.py status
 ```
 
-Các lệnh Data dùng `docker compose -f docker-compose.yml -f compose.data.yml --profile core --profile data`. Script `up` chờ Core, tải embedding nếu cần, lấy virtual key pipeline từ `.env` hoặc `.virtual_keys.env`, rồi dựng Data. Lần đầu có thể cần vài phút tải image/model. Core tạo bucket `lake`, `artifacts`, `langfuse`.
+Các lệnh Data dùng `docker compose -f docker-compose.yml -f compose.data.yml --profile core --profile data`. Script `up` khởi tạo Core env và Fernet key trước khi Compose đọc cấu hình; chờ Core, tải embedding nếu cần, đăng ký virtual key rồi mới dựng Data/Airflow. `pipeline` đợi LiteLLM healthy; scheduler đợi pipeline healthy để tránh chạy docs_embed trước gateway. Lần đầu có thể cần vài phút tải image/model. Core tạo bucket `lake`, `artifacts`, `langfuse`.
+
+Airflow web/init/scheduler cùng đọc `AIRFLOW_FERNET_KEY` qua `AIRFLOW__CORE__FERNET_KEY`. Nếu thiếu, Compose từ chối khởi động thay vì chạy với khóa rỗng. Giữ nguyên giá trị trong `.env` qua các lần restart; khi cần đổi khóa có dữ liệu cũ, dùng quy trình [Fernet key rotation của Airflow](https://airflow.apache.org/docs/apache-airflow/2.11.0/security/secrets/fernet.html), không sinh lại ngẫu nhiên. Script chấp nhận danh sách khóa phân tách bằng dấu phẩy cho quy trình này; không ghi giá trị khóa vào log/repo.
 
 Trên Linux/Git Bash, chạy `make -f Makefile.data data-up`, `data-bootstrap`, `data-verify`, `data-test`. Khi tích hợp Makefile chung, thêm `include Makefile.data` và dùng cùng hai file Compose trong `make up/status/stop/verify`; không gọi hai project khác nhau.
+
+Khi ghép full profile trong `up.py` chung, giữ thứ tự gateway healthy → cấp virtual key → khởi động scheduler. `depends_on` xác nhận dịch vụ sống; việc cấp key thuộc bước điều phối Core. Ghép `.env.example` theo hợp các tên biến (thêm AIRFLOW_FERNET_KEY), giữ các rule bảo vệ khóa trong `.gitignore`, giữ `.gitattributes` LF của cả nhóm, ghép README/TEAM theo từng vai; không chép đè nguyên file bằng bản của một nhánh. Ngày kiểm review #4, `main` chưa nhận PR #2/#3 nên chưa có conflict thật để rebase; sau khi các PR đó merge cần fetch/rebase và giải quyết trên nhánh Data.
 
 API mới: pipeline `127.0.0.1:28116` (bearer `PIPELINE_TOKEN`), Connect `127.0.0.1:28115`, Airflow `127.0.0.1:28102` (admin, mật khẩu từ `ANALYST_PASSWORD`). Kafka và Postgres không publish cổng. Health/metrics là endpoint giám sát trên mạng nội bộ; mọi API dữ liệu/bước đều cần token.
 

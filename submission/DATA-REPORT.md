@@ -39,6 +39,8 @@ Bronze trong log cuối lớn hơn 2.500 vì đã giữ các sự kiện update/
 
 ## Giới hạn và phần tích hợp còn lại
 
+Sau review PR #4: pipeline chờ LiteLLM healthy, các service Airflow đọc Fernet key bắt buộc từ env, key được sinh một lần và giữ qua restart. TEAM đã có thông tin vai Data và tài liệu `docs/PR4-REVIEW.md` đối chiếu từng góp ý. Regression sau sửa đạt **27 test**, gồm 9 ca bổ sung về sinh/giữ/kiểm định Fernet key. Bằng chứng mới được lưu riêng ở `evidence/pr4-review-tests.xml` và `evidence/pr4-review-validation.txt`; các log 18 test/CDC trước đó giữ nguyên theo thời điểm chạy.
+
 - Nhánh Data dựa trên main để PR chỉ chứa phần Data. Cần ghép Platform Core trước khi dùng các lệnh Docker tại thư mục gốc; kiểm thử thật đã chạy trong bản tích hợp tạm `.work/data-check` với Core/Observability hiện có của nhóm.
 - Pipeline là một worker/replica, chưa hỗ trợ nhiều writer đồng thời. Kafka có một partition mỗi topic; không tăng partition khi đang dùng dữ liệu lab.
 - Postgres và MinIO không có transaction phân tán: nếu lỗi sau commit serving nhưng trước manifest, API vẫn đọc Gold cũ; retry publish để đồng bộ. Không vacuum version đang được manifest tham chiếu.

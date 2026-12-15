@@ -2,7 +2,9 @@
 
 | Họ tên | MSSV | GitHub | Vai chính | Vai phụ |
 |---|---|---|---|---|
-| _(điền)_ | | | | |
+| Giang Thái Sơn | 2A202603964 | [son309](https://github.com/son309) | Data (CP2–CP3: CDC, Delta lakehouse, contract, Airflow, Qdrant) | Review PR Gateway/Agent theo vòng 1 → 2 → 3 → 1 |
+
+Thông tin các thành viên còn lại được ghép từ TEAM của các nhánh phụ trách khi tích hợp. Vai phụ ở trên là phân công; các review đã thực hiện cần đối chiếu lịch sử GitHub.
 
 Vai gợi ý (nhóm 3 người gộp bớt, nhóm 6 người tách riêng):
 - **Platform**: compose, mạng, volume, healthcheck, `make up`, secret/env.
