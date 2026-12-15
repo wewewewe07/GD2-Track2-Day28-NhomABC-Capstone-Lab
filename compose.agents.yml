@@ -1,0 +1,132 @@
+# Phần Gateway + Agent: mcp-data, mcp-knowledge, mcp-actions, agent-api, research-agent, sandbox-runner.
+# Được docker-compose.yml nạp qua `include`. Service litellm nằm ở docker-compose.yml, config ở infra/litellm/config.yaml.
+# Phụ thuộc service của vai khác: postgres, pipeline, qdrant, vllm-embedding, langfuse-web.
+# Thiếu chúng thì service vẫn lên (restart tự thử lại) nhưng tool tương ứng báo lỗi.
+# Mọi service thuộc profile `agents`: bật cùng `core` (litellm/agent-api cần postgres), vd. --profile core --profile agents.
+
+x-py-health: &py-health
+  test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+  interval: 10s
+  timeout: 5s
+  retries: 6
+  start_period: 15s
+
+x-mcp: &mcp
+  image: vin-day28/mcp:local
+  profiles: ["agents"]
+  build: { context: ./services, dockerfile: mcp/Dockerfile }
+  restart: unless-stopped
+  mem_limit: 384m
+  read_only: true
+  tmpfs: [/tmp]
+  healthcheck: *py-health
+
+services:
+  mcp-data:
+    <<: *mcp
+    command: ["python", "data.py"]
+    environment:
+      JWT_SECRET: ${JWT_SECRET}
+      APP_DB_DSN: postgresql://agent_app:${APP_DB_PASSWORD}@postgres:5432/capstone
+      PIPELINE_URL: http://pipeline:8000
+      PIPELINE_TOKEN: ${PIPELINE_TOKEN}
+    ports: ["127.0.0.1:28112:8000"]
+    networks: [core-net, agents-net, obs-net]
+
+  mcp-knowledge:
+    <<: *mcp
+    command: ["python", "knowledge.py"]
+    environment:
+      JWT_SECRET: ${JWT_SECRET}
+      LITELLM_URL: http://litellm:4000
+      LITELLM_KEY: ${LITELLM_KEY_KNOWLEDGE}
+      QDRANT_URL: http://qdrant:6333
+      QDRANT_API_KEY: ${QDRANT_API_KEY}
+    ports: ["127.0.0.1:28113:8000"]
+    networks: [core-net, agents-net, obs-net]
+
+  mcp-actions:
+    <<: *mcp
+    command: ["python", "actions.py"]
+    environment:
+      JWT_SECRET: ${JWT_SECRET}
+      APP_DB_DSN: postgresql://agent_app:${APP_DB_PASSWORD}@postgres:5432/capstone
+    ports: ["127.0.0.1:28114:8000"]
+    networks: [core-net, agents-net, obs-net]
+
+  agent-api:
+    image: vin-day28/agent-api:local
+    profiles: ["agents"]
+    build: { context: ./services, dockerfile: agent-api/Dockerfile }
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    depends_on:
+      litellm: { condition: service_healthy }
+      mcp-data: { condition: service_healthy }
+      mcp-knowledge: { condition: service_healthy }
+      mcp-actions: { condition: service_healthy }
+    environment:
+      JWT_SECRET: ${JWT_SECRET}
+      ANALYST_PASSWORD: ${ANALYST_PASSWORD}
+      VIEWER_PASSWORD: ${VIEWER_PASSWORD}
+      AGENT_DB_DSN: postgresql://agent_state:${AGENT_DB_PASSWORD}@postgres:5432/agent
+      LITELLM_URL: http://litellm:4000
+      LITELLM_KEY: ${LITELLM_KEY_AGENT}
+      SANDBOX_URL: http://sandbox-runner:8000
+      SANDBOX_TOKEN: ${SANDBOX_TOKEN}
+      A2A_URL: http://research-agent:8000/
+      A2A_TOKEN: ${A2A_TOKEN}
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY}
+      LANGFUSE_HOST: http://langfuse-web:3000
+    ports: ["127.0.0.1:28101:8000"]
+    mem_limit: 512m
+    networks: [core-net, agents-net, obs-net, sandbox-net]
+    healthcheck: *py-health
+
+  research-agent:
+    image: vin-day28/research-agent:local
+    profiles: ["agents"]
+    build: { context: ./services, dockerfile: research-agent/Dockerfile }
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    depends_on:
+      litellm: { condition: service_healthy }
+    environment:
+      JWT_SECRET: ${JWT_SECRET}               # tự cấp token vai `research` (ttl 120 s) để gọi mcp-knowledge
+      A2A_TOKEN: ${A2A_TOKEN}
+      A2A_PUBLIC_URL: http://research-agent:8000/
+      LITELLM_URL: http://litellm:4000
+      LITELLM_KEY: ${LITELLM_KEY_RESEARCH}
+    ports: ["127.0.0.1:28111:8000"]
+    mem_limit: 384m
+    networks: [agents-net, obs-net]
+    healthcheck: *py-health
+
+  sandbox-runner:
+    image: vin-day28/sandbox-runner:local
+    profiles: ["agents"]
+    build: { context: ./services, dockerfile: sandbox-runner/Dockerfile }
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    environment:
+      SANDBOX_TOKEN: ${SANDBOX_TOKEN}
+      SANDBOX_IMAGE: python:3.12-slim        # image cố định, người gọi không chọn được
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock   # rủi ro đã biết: xem TROUBLESHOOTING, ghi vào báo cáo
+    mem_limit: 384m                           # không publish cổng
+    # chỉ mạng nội bộ sandbox-net (không đường ra Internet; image do Docker daemon pull, không qua mạng này).
+    # agent-api gọi vào qua đây; Prometheus phải nối sandbox-net để scrape /metrics.
+    networks: [sandbox-net]
+    healthcheck: { <<: *py-health, start_period: 120s }   # lần đầu có thể phải pull image sandbox
+
+# Phải giống hệt khai báo trong docker-compose.yml, nếu không `include` báo "conflicts with imported resource".
+networks:
+  core-net: { driver: bridge }
+  agents-net: { driver: bridge }
+  obs-net: { driver: bridge }
+  sandbox-net: { driver: bridge, internal: true }   # chỉ agent-api <-> sandbox-runner (+ Prometheus)
+  models: { driver: bridge, internal: true }        # vllm-embedding chỉ LiteLLM với tới, không ra Internet

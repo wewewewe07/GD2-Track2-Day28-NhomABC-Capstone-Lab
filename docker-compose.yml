@@ -1,5 +1,8 @@
 name: vin-day28
 
+include:
+  - compose.agents.yml   # vai Gateway + Agent: 3 MCP server, agent-api, research-agent, sandbox-runner
+
 services:
   postgres:
     image: pgvector/pgvector:pg16

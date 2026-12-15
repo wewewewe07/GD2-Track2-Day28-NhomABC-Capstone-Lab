@@ -2,6 +2,8 @@
 
 | Họ tên | MSSV | GitHub | Vai chính | Vai phụ |
 |---|---|---|---|---|
+| Nguyễn Ngọc Toàn | 2A202603405 | [jpack1](https://github.com/jpack1) | Gateway/Tools + Agent (LiteLLM, JWT/RBAC, 3 MCP server, agent-api, sandbox-runner, research-agent A2A) | Review PR của vai Platform/Observability |
+| _(điền)_ | | | | |
 | _(điền)_ | | | | |
 
 Vai gợi ý (nhóm 3 người gộp bớt, nhóm 6 người tách riêng):
