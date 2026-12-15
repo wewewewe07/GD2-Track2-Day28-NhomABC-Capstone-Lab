@@ -7,3 +7,4 @@ Project: day28-pr4-review, NEW volumes, current Core/Observability branch + Data
 [PASS] Real Airflow Variable encrypted in metadata DB and decrypted after container restart
 [PASS] Real documents DAG: 4/4 tasks success, docs_embed succeeded with no pipeline step errors
 [PASS] Offline regression: evidence/pr4-review-tests.xml, 27 passed
+[PASS] Merged main 9ce62fb (Core PR2); combined Core/Data/TEI Compose validates; regression after merge: 27 passed

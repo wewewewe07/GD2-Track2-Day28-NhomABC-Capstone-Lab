@@ -20,7 +20,7 @@ Phạm vi nhánh `feat/data-cdc-lakehouse`: dữ liệu nguồn, CDC thật, Del
 
 ## Cách chạy sau khi ghép Core
 
-Nhánh này bắt đầu từ `main` để PR chỉ chứa phần Data. Cần ghép Platform Core (PR #2) trước khi dựng Docker: `docker-compose.yml`, `infra/postgres/01-init.sh`, `infra/litellm/config.yaml`, `scripts/init_env.py`, `scripts/up.py`, `scripts/download_models.py`.
+Nhánh Data đã đồng bộ `main` sau khi Platform Core (PR #2) được merge ở `9ce62fb`. Các file Core đã có trên nhánh: `docker-compose.yml`, `infra/postgres/01-init.sh`, `infra/litellm/config.yaml`, `scripts/init_env.py`, `scripts/up.py`, `scripts/download_models.py`. Các commit Core được giữ nguyên lịch sử; diff PR #4 so với main tập trung vào phần Data.
 
 ```powershell
 python -X utf8 scripts/init_env.py
@@ -37,7 +37,7 @@ Airflow web/init/scheduler cùng đọc `AIRFLOW_FERNET_KEY` qua `AIRFLOW__CORE_
 
 Trên Linux/Git Bash, chạy `make -f Makefile.data data-up`, `data-bootstrap`, `data-verify`, `data-test`. Khi tích hợp Makefile chung, thêm `include Makefile.data` và dùng cùng hai file Compose trong `make up/status/stop/verify`; không gọi hai project khác nhau.
 
-Khi ghép full profile trong `up.py` chung, giữ thứ tự gateway healthy → cấp virtual key → khởi động scheduler. `depends_on` xác nhận dịch vụ sống; việc cấp key thuộc bước điều phối Core. Ghép `.env.example` theo hợp các tên biến (thêm AIRFLOW_FERNET_KEY), giữ các rule bảo vệ khóa trong `.gitignore`, giữ `.gitattributes` LF của cả nhóm, ghép README/TEAM theo từng vai; không chép đè nguyên file bằng bản của một nhánh. Ngày kiểm review #4, `main` chưa nhận PR #2/#3 nên chưa có conflict thật để rebase; sau khi các PR đó merge cần fetch/rebase và giải quyết trên nhánh Data.
+Khi ghép full profile trong `up.py` chung, giữ thứ tự gateway healthy → cấp virtual key → khởi động scheduler. `depends_on` xác nhận dịch vụ sống; việc cấp key thuộc bước điều phối Core. Sau merge main, `.env.example` đã giữ hợp các biến Core/Data và bỏ dòng trùng LITELLM_KEY_PIPELINE; `.gitignore` giữ cả rule models/ và môi trường Data; `.gitattributes` giữ LF; README/TEAM giữ nội dung theo vai. PR #3 Observability còn cần ghép tiếp theo cùng nguyên tắc, không chép đè nguyên file của một nhánh.
 
 API mới: pipeline `127.0.0.1:28116` (bearer `PIPELINE_TOKEN`), Connect `127.0.0.1:28115`, Airflow `127.0.0.1:28102` (admin, mật khẩu từ `ANALYST_PASSWORD`). Kafka và Postgres không publish cổng. Health/metrics là endpoint giám sát trên mạng nội bộ; mọi API dữ liệu/bước đều cần token.
 

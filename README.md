@@ -2,7 +2,7 @@
 
 Nhóm 3–6 người dựng lại **toàn bộ** một nền tảng "trợ lý dữ liệu nội bộ" chạy bằng Docker Compose trên laptop, rồi nộp **link repo công khai** lên LMS.
 
-> Nhánh `feat/data-cdc-lakehouse` đã bổ sung phần **Data CP2–CP3**: bộ sinh dữ liệu, CDC, pipeline Delta, contract, Airflow và Qdrant. Khi chạy toàn hệ thống, ghép thêm Core, Agent và Observability từ các nhánh của nhóm. Đặc tả và pseudo code gốc vẫn được giữ để đối chiếu.
+> Nhánh `feat/data-cdc-lakehouse` có **Core từ main** và phần **Data CP2–CP3**: bộ sinh dữ liệu, CDC, pipeline Delta, contract, Airflow và Qdrant. Khi chạy toàn hệ thống, ghép thêm Agent và Observability từ các nhánh của nhóm. Đặc tả và pseudo code gốc vẫn được giữ để đối chiếu.
 
 ## Phần Data đã triển khai
 
@@ -16,7 +16,7 @@ python -m venv .venv-data
 .\.venv-data\Scripts\python.exe -m pytest tests/data -q
 ```
 
-Sau khi ghép Platform Core: `python -X utf8 scripts/data/manage.py up`, rồi `python -X utf8 scripts/data/manage.py verify`. Các lệnh này chỉ kiểm phần Data; bộ chấp nhận Agent 10 case thuộc bước tích hợp CP7.
+Chạy Core + Data: `python -X utf8 scripts/data/manage.py up`, rồi `python -X utf8 scripts/data/manage.py verify`. Lệnh up tự khởi tạo env/Fernet key và chờ Core/virtual key trước khi bật scheduler. Các lệnh này chỉ kiểm phần Data; bộ chấp nhận Agent 10 case thuộc bước tích hợp CP7.
 
 ## Bài toán
 
