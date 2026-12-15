@@ -1,6 +1,7 @@
 name: vin-day28
 
 include:
+  - compose.data.yml     # vai Data: Kafka, Debezium Connect, seed-data, register-cdc, pipeline, Airflow
   - compose.agents.yml   # vai Gateway + Agent: 3 MCP server, agent-api, research-agent, sandbox-runner
 
 x-langfuse-env: &langfuse-common-env

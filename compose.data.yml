@@ -187,6 +187,9 @@ volumes:
   airflow_logs:
 
 networks:
-  core-net: {}
-  agents-net: {}
-  obs-net: {}
+  core-net:
+    driver: bridge
+  agents-net:
+    driver: bridge
+  obs-net:
+    driver: bridge

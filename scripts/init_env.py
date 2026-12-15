@@ -2,6 +2,7 @@
 """Idempotent generator for .env, .llm.env, and .work/qdrant_bearer_token (random secrets, chmod 600)."""
 from __future__ import annotations
 
+import importlib.util
 import os
 import secrets
 import shutil
@@ -46,12 +47,15 @@ LITELLM_SERVICE_KEYS = [
     "LITELLM_KEY_PIPELINE",
 ]
 
-LITELLM_SERVICE_KEYS = [
-    "LITELLM_KEY_AGENT",
-    "LITELLM_KEY_RESEARCH",
-    "LITELLM_KEY_KNOWLEDGE",
-    "LITELLM_KEY_PIPELINE",
-]
+
+def _load_ensure_data_env():
+    data_env_path = Path(__file__).resolve().parent / "data" / "data_env.py"
+    spec = importlib.util.spec_from_file_location("day28_data_env", data_env_path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Không tìm thấy module {data_env_path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.ensure_data_env
 
 
 def parse_env_file(path: Path) -> dict[str, str]:
@@ -137,6 +141,8 @@ def ensure_env() -> None:
         "MODELS_DIR": default_models_dir(),
         "EMBEDDING_MODEL_ID": "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
         "COMPOSE_PROFILES": "core,data,agents,observability",
+        "DATA_SEED": "28",
+        "DATA_EMBEDDING_BACKEND": "vllm",
     }
     for k, v in defaults.items():
         if not existing.get(k):
@@ -157,6 +163,9 @@ def ensure_env() -> None:
         print(f"[init-env] Đã khởi tạo/cập nhật {ENV_PATH.name} (idempotent).")
     else:
         print(f"[init-env] Giữ nguyên {ENV_PATH.name} hiện có.")
+
+    # Bảo đảm AIRFLOW_FERNET_KEY hợp lệ trong .env (không tự xoay khóa đang dùng)
+    _load_ensure_data_env()(ROOT)
 
     # Đồng bộ file bearer token cho Prometheus scrape Qdrant (chmod 644 để container user nobody/65534 đọc được trên Linux)
     WORK_DIR.mkdir(parents=True, exist_ok=True)

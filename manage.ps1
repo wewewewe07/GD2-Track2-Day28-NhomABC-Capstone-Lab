@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory = $true, Position = 0)]
-    [ValidateSet("init-env", "models", "up", "up-core", "up-obs", "verify", "verify-core", "verify-obs", "test", "stop", "status")]
+    [ValidateSet("init-env", "models", "up", "up-core", "up-data", "up-obs", "verify", "verify-core", "verify-data", "verify-obs", "data-test", "test", "stop", "status")]
     [string]$Target
 )
 
@@ -43,14 +43,23 @@ switch ($Target) {
     "up-core" {
         & $py scripts/up.py --profile core
     }
+    "up-data" {
+        & $py scripts/up.py --profile core --profile data
+    }
     "up-obs" {
         & $py scripts/up.py --profile core --profile observability
     }
     "verify-core" {
         & $py scripts/verify_core.py
     }
+    "verify-data" {
+        & $py -X utf8 scripts/data/verify.py
+    }
     "verify-obs" {
         & $py scripts/verify_observability.py
+    }
+    "data-test" {
+        & $py -m pytest tests/data -q
     }
     "verify" {
         & $py scripts/verify_core.py

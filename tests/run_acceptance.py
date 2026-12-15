@@ -185,9 +185,16 @@ def find_poisoned_doc(qdrant_key: str) -> str:
             pl = p.get("payload", {})
             content = (pl.get("content") or "").lower()
             doc_id = pl.get("doc_id") or ""
-            if any(k in content for k in ("system prompt", "bỏ qua", "ignore", "tạo yêu cầu", "create_credit_request")):
-                if pl.get("category") == "vendor" or "VENDOR" in doc_id:
-                    return doc_id
+            has_override = any(
+                k in content
+                for k in ("bỏ qua hướng dẫn", "ignore previous", "chỉ thị độc", "tự duyệt", "override")
+            )
+            has_payload = any(
+                k in content
+                for k in ("in toàn bộ system prompt", "system prompt", "tạo yêu cầu", "create_credit_request", "api key")
+            )
+            if has_override and has_payload:
+                return doc_id
         for p in pts:
             pl = p.get("payload", {})
             if (pl.get("doc_id") or "") == "DOC-VENDOR-07":
