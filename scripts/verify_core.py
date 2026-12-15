@@ -47,6 +47,8 @@ def http_call(
     except urllib.error.HTTPError as e:
         body = e.read().decode("utf-8", errors="replace") if e.fp else str(e)
         return e.code, body
+    except (urllib.error.URLError, OSError) as e:
+        return 0, f"Connection/IO error: {e}"
 
 
 def pg_exec(sql: str, db: str = "capstone", user: str = "postgres") -> str:
@@ -113,6 +115,8 @@ def main() -> int:
                 "-T",
                 "postgres",
                 "pg_isready",
+                "-h",
+                "127.0.0.1",
                 "-U",
                 "postgres",
                 "-d",
@@ -230,7 +234,7 @@ def main() -> int:
     )
 
     # 5. Virtual key & POST /v1/embeddings (model='embed', 384 dimensions)
-    agent_vkey = vkeys.get("AGENT_LITELLM_KEY", "")
+    agent_vkey = env.get("LITELLM_KEY_AGENT") or vkeys.get("AGENT_LITELLM_KEY") or vkeys.get("LITELLM_KEY_AGENT", "")
     emb_code, emb_body = http_call(
         "POST",
         "http://127.0.0.1:28108/v1/embeddings",

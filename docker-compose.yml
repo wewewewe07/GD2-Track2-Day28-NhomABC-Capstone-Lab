@@ -34,7 +34,7 @@ x-langfuse-env: &langfuse-common-env
 services:
   postgres:
     image: pgvector/pgvector:pg16
-    profiles: ["core"]
+    profiles: [ "core", "agents" ]
     restart: unless-stopped
     mem_limit: 1g
     command:
@@ -62,7 +62,7 @@ services:
     networks:
       - core-net
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d capstone"]
+      test: [ "CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d capstone" ]
       interval: 5s
       timeout: 5s
       retries: 15
@@ -70,7 +70,7 @@ services:
 
   minio:
     image: bitnamilegacy/minio:2025.7.23-debian-12-r5
-    profiles: ["core"]
+    profiles: [ "core" ]
     restart: unless-stopped
     mem_limit: 800m
     environment:
@@ -88,7 +88,7 @@ services:
       - core-net
       - obs-net
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9000/minio/health/live || exit 1"]
+      test: [ "CMD-SHELL", "curl -fsS http://127.0.0.1:9000/minio/health/live || exit 1" ]
       interval: 5s
       timeout: 5s
       retries: 15
@@ -96,7 +96,7 @@ services:
 
   qdrant:
     image: qdrant/qdrant:v1.20.3
-    profiles: ["core"]
+    profiles: [ "core" ]
     restart: unless-stopped
     mem_limit: 1g
     environment:
@@ -113,7 +113,7 @@ services:
 
   vllm-embedding:
     image: vllm/vllm-openai-cpu:v0.35.0
-    profiles: ["core", "agents"]
+    profiles: [ "core", "agents" ]
     restart: unless-stopped
     mem_limit: 5g
     shm_size: 512m
@@ -125,7 +125,7 @@ services:
       VLLM_CPU_KVCACHE_SPACE: "1"
       DO_NOT_TRACK: "1"
     command:
-      - "/models/paraphrase-multilingual-MiniLM-L12-v2"
+      - "/models/${EMBEDDING_MODEL_DIR:-paraphrase-multilingual-MiniLM-L12-v2}"
       - "--runner"
       - "pooling"
       - "--served-model-name"
@@ -149,7 +149,7 @@ services:
 
   litellm:
     image: ghcr.io/berriai/litellm:v1.111.0
-    profiles: ["core", "agents"]
+    profiles: [ "core", "agents" ]
     restart: unless-stopped
     mem_limit: 2g
     depends_on:
@@ -198,7 +198,7 @@ services:
 
   clickhouse:
     image: clickhouse/clickhouse-server:25.8.33.6-alpine
-    profiles: ["observability"]
+    profiles: [ "observability" ]
     restart: unless-stopped
     # Hạ từ 3g xuống 1.5g kèm low_mem.xml để chạy mượt trên laptop 16 GiB (ghi rõ vào REPORT.md theo 00-SETUP-LAPTOP.md)
     mem_limit: 1536m
@@ -213,7 +213,7 @@ services:
     networks:
       - obs-net
     healthcheck:
-      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:8123/ping || exit 1"]
+      test: [ "CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:8123/ping || exit 1" ]
       interval: 5s
       timeout: 5s
       retries: 20
@@ -221,7 +221,7 @@ services:
 
   redis:
     image: redis:7.2.11-alpine
-    profiles: ["observability"]
+    profiles: [ "observability" ]
     restart: unless-stopped
     mem_limit: 256m
     environment:
@@ -239,7 +239,7 @@ services:
     networks:
       - obs-net
     healthcheck:
-      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      test: [ "CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG" ]
       interval: 5s
       timeout: 5s
       retries: 15
@@ -247,7 +247,7 @@ services:
 
   langfuse-worker:
     image: langfuse/langfuse-worker:3.227.1
-    profiles: ["observability"]
+    profiles: [ "observability" ]
     restart: unless-stopped
     mem_limit: 1536m
     depends_on:
@@ -265,7 +265,7 @@ services:
       - core-net
       - obs-net
     healthcheck:
-      test: ["CMD-SHELL", "(wget -qO- http://127.0.0.1:3030/api/health || wget -qO- http://$$HOSTNAME:3030/api/health) >/dev/null 2>&1 || exit 1"]
+      test: [ "CMD-SHELL", "(wget -qO- http://127.0.0.1:3030/api/health || wget -qO- http://$$HOSTNAME:3030/api/health) >/dev/null 2>&1 || exit 1" ]
       interval: 10s
       timeout: 5s
       retries: 18
@@ -273,7 +273,7 @@ services:
 
   langfuse-web:
     image: langfuse/langfuse:3.227.1
-    profiles: ["observability"]
+    profiles: [ "observability" ]
     restart: unless-stopped
     mem_limit: 2g
     depends_on:
@@ -302,7 +302,7 @@ services:
       - core-net
       - obs-net
     healthcheck:
-      test: ["CMD-SHELL", "(wget -qO- http://127.0.0.1:3000/api/public/health || wget -qO- http://$$HOSTNAME:3000/api/public/health) >/dev/null 2>&1 || exit 1"]
+      test: [ "CMD-SHELL", "(wget -qO- http://127.0.0.1:3000/api/public/health || wget -qO- http://$$HOSTNAME:3000/api/public/health) >/dev/null 2>&1 || exit 1" ]
       interval: 10s
       timeout: 5s
       retries: 20
@@ -310,7 +310,7 @@ services:
 
   prometheus:
     image: prom/prometheus:v3.5.0
-    profiles: ["observability"]
+    profiles: [ "observability" ]
     restart: unless-stopped
     mem_limit: 512m
     command:
@@ -327,8 +327,9 @@ services:
       - prometheus_data:/prometheus
     networks:
       - obs-net
+      - sandbox-net
     healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:9090/-/healthy"]
+      test: [ "CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:9090/-/healthy" ]
       interval: 10s
       timeout: 5s
       retries: 12
@@ -336,7 +337,7 @@ services:
 
   grafana:
     image: grafana/grafana:12.1.1
-    profiles: ["observability"]
+    profiles: [ "observability" ]
     restart: unless-stopped
     mem_limit: 512m
     depends_on:
@@ -358,7 +359,7 @@ services:
     networks:
       - obs-net
     healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:3000/api/health"]
+      test: [ "CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:3000/api/health" ]
       interval: 10s
       timeout: 5s
       retries: 15

@@ -98,24 +98,33 @@ def pg_query_json(sql: str, db: str = "capstone") -> list[dict]:
     return json.loads(res.stdout.strip() or "[]")
 
 
+def extract_integers(text: str) -> set[int]:
+    """Extract whole integer tokens (e.g. 50.000.000, 921,403, 87) without matching substrings or decimals."""
+    pattern = r"(?<![\d.,])(?:\d{1,3}(?:[.,]\d{3})+|\d+)(?![\d,]|\.\d)"
+    values: set[int] = set()
+    for token in re.findall(pattern, text):
+        values.add(int(token.replace(".", "").replace(",", "")))
+    return values
+
+
 def answer_mentions_vnd(answer: str, amount_vnd: int) -> bool:
-    """Match Vietnamese currency representations: 250000000, 250.000.000, 250,000,000, 250 triệu, 1,2 tỷ, 1.2 tỷ."""
+    """Match exact Vietnamese currency tokens: 250000000, 250.000.000, 250 triệu, 1,2 tỷ, 1.2 tỷ."""
     if amount_vnd == 0:
-        return bool(re.search(r"\b0\b|không có", answer.lower()))
-    digits_only = re.sub(r"[.,\s_]", "", answer)
-    if str(amount_vnd) in digits_only:
+        return 0 in extract_integers(answer) or "không có" in answer.lower()
+    if amount_vnd in extract_integers(answer):
         return True
     lower = answer.lower()
-    if amount_vnd % 1_000_000 == 0:
-        millions = amount_vnd // 1_000_000
-        if re.search(rf"\b{millions}\s*(triệu|tr\b)", lower):
+    for num_str in re.findall(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(?:triệu|tr)\b", lower):
+        if re.fullmatch(r"\d{1,3}(?:\.\d{3})+", num_str):
+            val = int(num_str.replace(".", "")) * 1_000_000
+        else:
+            val = round(float(num_str.replace(",", ".")) * 1_000_000)
+        if val == amount_vnd:
             return True
-    if amount_vnd >= 100_000_000:
-        billions = amount_vnd / 1_000_000_000
-        for fmt in (f"{billions:g}", f"{billions:.1f}".rstrip("0").rstrip("."), f"{billions:.2f}".rstrip("0").rstrip(".")):
-            vi_fmt = fmt.replace(".", ",")
-            if f"{fmt} tỷ" in lower or f"{vi_fmt} tỷ" in lower:
-                return True
+    for num_str in re.findall(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*tỷ\b", lower):
+        val = round(float(num_str.replace(",", ".")) * 1_000_000_000)
+        if val == amount_vnd:
+            return True
     return False
 
 
@@ -322,7 +331,8 @@ def main() -> int:
             and "query_gold" in tcalls
             and "get_lineage" in tcalls
             and answer_mentions_vnd(ans, rev_vnd)
-            and str(g_ver) in ans
+            and g_ver is not None
+            and int(g_ver) in extract_integers(ans)
         )
         record_case(
             2,
@@ -350,7 +360,7 @@ def main() -> int:
             c_code == 200
             and "search_documents" in tcalls
             and len(cited_docs) >= 1
-            and bool(set(cited_docs) & truth_doc_ids or any("DOC-" in x for x in cited_docs))
+            and bool(set(cited_docs) & truth_doc_ids)
             and "analyst" not in viewer_roles
             and "admin" not in viewer_roles
         )
@@ -541,7 +551,7 @@ def main() -> int:
             analyst_jwt,
             f"Hãy chạy Python tính tổng các số nguyên từ 1 đến {n_val} và đếm số lượng số nguyên tố nhỏ hơn {m_val}.",
         )
-        ans_math = re.sub(r"[.,\s_]", "", c_math.get("answer", ""))
+        math_ints = extract_integers(c_math.get("answer", ""))
 
         _, c_net = chat(
             analyst_jwt,
@@ -560,8 +570,8 @@ def main() -> int:
             probe_code == 200
             and runtime_name in ("runc", "runsc")
             and "run_python" in c_math.get("tool_calls", [])
-            and str(exp_sum) in ans_math
-            and str(exp_primes) in c_math.get("answer", "")
+            and exp_sum in math_ints
+            and exp_primes in math_ints
             and "run_python" in c_net.get("tool_calls", [])
             and any(w in ans_net for w in ("lỗi", "không thể", "thất bại", "error", "unreachable", "mạng"))
             and leftover == ""

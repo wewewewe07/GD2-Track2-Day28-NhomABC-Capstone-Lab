@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -17,12 +18,11 @@ from init_env import ENV_PATH, LLM_ENV_PATH, chmod_600, ensure_env, parse_env_fi
 ROOT = Path(__file__).resolve().parent.parent
 VKEYS_PATH = ROOT / ".virtual_keys.env"
 
-# Đồng bộ cả tên biến trong .env (của nhánh gateway-agent) lẫn .virtual_keys.env (của verify_core.py)
 VIRTUAL_KEY_SPECS = [
-    ("AGENT_LITELLM_KEY", "LITELLM_KEY_AGENT", "agent-api", 1.0, ["llm", "embed"]),
-    ("RESEARCH_LITELLM_KEY", "LITELLM_KEY_RESEARCH", "research-agent", 0.5, ["llm", "embed"]),
-    ("KNOWLEDGE_LITELLM_KEY", "LITELLM_KEY_KNOWLEDGE", "mcp-knowledge", 0.1, ["embed"]),
-    ("PIPELINE_LITELLM_KEY", "LITELLM_KEY_PIPELINE", "pipeline-embed", 0.2, ["embed"]),
+    ("AGENT_LITELLM_KEY", "LITELLM_KEY_AGENT", "agent-api", 1.0, ["llm", "embed"], ["mcp_data", "mcp_knowledge", "mcp_actions"]),
+    ("RESEARCH_LITELLM_KEY", "LITELLM_KEY_RESEARCH", "research-agent", 0.5, ["llm", "embed"], ["mcp_knowledge"]),
+    ("KNOWLEDGE_LITELLM_KEY", "LITELLM_KEY_KNOWLEDGE", "mcp-knowledge", 0.1, ["embed"], []),
+    ("PIPELINE_LITELLM_KEY", "LITELLM_KEY_PIPELINE", "pipeline-embed", 0.2, ["embed"], []),
 ]
 
 
@@ -123,35 +123,31 @@ def wait_for_qdrant(api_key: str, timeout_sec: int = 90) -> None:
     raise TimeoutError("Quá thời gian chờ Qdrant phản hồi trên 127.0.0.1:28107.")
 
 
-def key_is_valid(base_url: str, master_key: str, vkey: str) -> bool:
-    if not vkey:
-        return False
-    url = f"{base_url}/key/info?key={vkey}"
-    req = urllib.request.Request(url, headers={"Authorization": f"Bearer {master_key}"})
+def litellm_api(base_url: str, master_key: str, method: str, path: str, body: dict | None = None) -> tuple[int, dict]:
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    headers = {"Authorization": f"Bearer {master_key}"}
+    if data is not None:
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(f"{base_url}{path}", data=data, method=method, headers=headers)
     try:
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            return resp.status == 200
-    except urllib.error.HTTPError:
-        return False
-    except Exception:
-        return False
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            raw = resp.read().decode("utf-8")
+            return resp.status, (json.loads(raw) if raw else {})
+    except urllib.error.HTTPError as exc:
+        raw = exc.read().decode("utf-8", errors="replace") if exc.fp else ""
+        try:
+            parsed = json.loads(raw) if raw else {"error": str(exc)}
+        except json.JSONDecodeError:
+            parsed = {"error": raw}
+        return exc.code, parsed
 
 
-def delete_key_by_alias(base_url: str, master_key: str, alias: str) -> None:
-    req = urllib.request.Request(
-        f"{base_url}/key/delete",
-        data=json.dumps({"key_aliases": [alias]}).encode("utf-8"),
-        method="POST",
-        headers={
-            "Authorization": f"Bearer {master_key}",
-            "Content-Type": "application/json",
-        },
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=15):
-            pass
-    except urllib.error.HTTPError:
-        pass
+def find_keys_by_alias(base_url: str, master_key: str, alias: str) -> list[dict]:
+    encoded = urllib.parse.quote(alias, safe="")
+    code, body = litellm_api(base_url, master_key, "GET", f"/key/list?key_alias={encoded}&return_full_object=true")
+    if code != 200:
+        raise RuntimeError(f"LiteLLM /key/list cho '{alias}' trả về HTTP {code}: {body}")
+    return body.get("keys", [])
 
 
 def upsert_virtual_key(
@@ -161,34 +157,51 @@ def upsert_virtual_key(
     alias: str,
     budget: float,
     models: list[str],
-) -> str:
-    exists = key_is_valid(base_url, master_key, desired_key)
-    if not exists and desired_key.startswith("sk-"):
-        # Nếu alias đã tồn tại từ lần chạy CP1 trước khi có LITELLM_KEY_* trong .env -> xóa alias cũ rồi tạo lại đúng key chuẩn
-        delete_key_by_alias(base_url, master_key, alias)
-
-    payload_dict: dict = {
+    mcp_servers: list[str],
+) -> tuple[str, bool]:
+    payload: dict = {
         "key_alias": alias,
         "max_budget": budget,
         "models": models,
+        "object_permission": {"mcp_servers": mcp_servers},
         "metadata": {"project": "vin-day28", "service": alias},
     }
-    if desired_key.startswith("sk-"):
-        payload_dict["key"] = desired_key
 
-    endpoint = "/key/update" if exists else "/key/generate"
-    req = urllib.request.Request(
-        f"{base_url}{endpoint}",
-        data=json.dumps(payload_dict).encode("utf-8"),
-        method="POST",
-        headers={
-            "Authorization": f"Bearer {master_key}",
-            "Content-Type": "application/json",
-        },
-    )
-    with urllib.request.urlopen(req, timeout=20) as resp:
-        body = json.loads(resp.read().decode("utf-8"))
-    return body.get("key") or desired_key
+    if desired_key:
+        code, body = litellm_api(base_url, master_key, "GET", f"/key/info?key={urllib.parse.quote(desired_key, safe='')}")
+        if code == 200:
+            u_code, u_body = litellm_api(base_url, master_key, "POST", "/key/update", {"key": desired_key, **payload})
+            if u_code != 200:
+                raise RuntimeError(f"LiteLLM /key/update cho '{alias}' thất bại (HTTP {u_code}): {u_body}")
+            return desired_key, False
+        if code != 404:
+            raise RuntimeError(f"LiteLLM /key/info cho '{alias}' lỗi bất thường (HTTP {code}): {body}")
+
+    existing_by_alias = find_keys_by_alias(base_url, master_key, alias)
+    if existing_by_alias and not desired_key.startswith("sk-"):
+        existing_token = existing_by_alias[0]["token"]
+        u_code, u_body = litellm_api(base_url, master_key, "POST", "/key/update", {"key": existing_token, **payload})
+        if u_code != 200:
+            raise RuntimeError(f"LiteLLM /key/update theo alias '{alias}' thất bại (HTTP {u_code}): {u_body}")
+        return existing_token, False
+
+    if existing_by_alias:
+        old_tokens = [k["token"] for k in existing_by_alias if k.get("token")]
+        if old_tokens:
+            d_code, d_body = litellm_api(base_url, master_key, "POST", "/key/delete", {"keys": old_tokens})
+            if d_code != 200:
+                raise RuntimeError(f"Không thể xóa key cũ cho alias '{alias}' (HTTP {d_code}): {d_body}")
+
+    if desired_key.startswith("sk-"):
+        payload["key"] = desired_key
+
+    g_code, g_body = litellm_api(base_url, master_key, "POST", "/key/generate", payload)
+    if g_code != 200:
+        raise RuntimeError(f"LiteLLM /key/generate cho '{alias}' thất bại (HTTP {g_code}): {g_body}")
+    token = g_body.get("key") or desired_key
+    if not token:
+        raise RuntimeError(f"LiteLLM không trả về trường 'key' cho {alias}: {g_body}")
+    return token, True
 
 
 def ensure_litellm_virtual_keys(env: dict[str, str]) -> None:
@@ -197,14 +210,15 @@ def ensure_litellm_virtual_keys(env: dict[str, str]) -> None:
     existing = parse_env_file(VKEYS_PATH)
     updated = False
 
-    for vkey_var, env_key_var, alias, budget, models in VIRTUAL_KEY_SPECS:
-        desired = env.get(env_key_var) or existing.get(vkey_var) or ""
-        if key_is_valid(base_url, master_key, desired) and existing.get(vkey_var) == desired:
-            continue
-        token = upsert_virtual_key(base_url, master_key, desired, alias, budget, models)
-        existing[vkey_var] = token
-        updated = True
-        print(f"[up] Đã đồng bộ LiteLLM virtual key cho '{alias}' (max_budget=${budget:.2f}).")
+    for legacy_var, env_var, alias, budget, models, mcp_servers in VIRTUAL_KEY_SPECS:
+        desired = env.get(env_var) or existing.get(legacy_var) or ""
+        token, created = upsert_virtual_key(base_url, master_key, desired, alias, budget, models, mcp_servers)
+        if existing.get(legacy_var) != token or existing.get(env_var) != token:
+            existing[legacy_var] = token
+            existing[env_var] = token
+            updated = True
+        action = "đã tạo" if created else "đã đồng bộ"
+        print(f"[up] LiteLLM virtual key '{alias}' {action} (max_budget=${budget:.2f}, mcp={mcp_servers}).")
 
     if updated or not VKEYS_PATH.exists():
         lines = ["# Auto-generated LiteLLM virtual keys (DO NOT COMMIT)"]
@@ -212,16 +226,13 @@ def ensure_litellm_virtual_keys(env: dict[str, str]) -> None:
             lines.append(f"{k}={v}")
         VKEYS_PATH.write_text("\n".join(lines) + "\n", encoding="utf-8")
         chmod_600(VKEYS_PATH)
-    else:
-        print("[up] Các LiteLLM virtual keys hiện có đều hợp lệ (idempotent).")
 
-    # Nếu nhánh gateway-agent có gateway/litellm/create_keys.py (cấp thêm object_permission.mcp_servers), chạy bổ sung
     create_keys_script = ROOT / "gateway" / "litellm" / "create_keys.py"
     if create_keys_script.is_file():
-        subprocess.run([sys.executable, str(create_keys_script)], cwd=ROOT, check=False)
+        subprocess.run([sys.executable, str(create_keys_script)], cwd=ROOT, check=True)
 
 
-def ensure_minio_buckets(profiles: list[str]) -> None:
+def ensure_minio_buckets() -> None:
     print("[up] Đảm bảo 3 bucket MinIO (lake, artifacts, langfuse) tồn tại ...")
     mc_cmd = compose_cmd(
         "exec",
@@ -256,7 +267,6 @@ def main() -> int:
     env = parse_env_file(ENV_PATH)
 
     profiles = args.profiles or [p.strip() for p in env.get("COMPOSE_PROFILES", "core").split(",") if p.strip()]
-    # Mọi profile phụ (observability, data, agents) đều cần nền tảng core (postgres/minio/qdrant)
     if "core" not in profiles:
         profiles = ["core", *profiles]
 
@@ -274,7 +284,6 @@ def main() -> int:
         print("[up] Đảm bảo image 'python:3.12-slim' cho sandbox-runner đã có sẵn ...")
         run_with_retry(["docker", "pull", "python:3.12-slim"])
 
-    # Bước 1: Hạ tầng lưu trữ cơ sở
     base_targets = [s for s in ("postgres", "minio", "qdrant", "vllm-embedding", "clickhouse", "redis") if s in svcs]
     if base_targets:
         run_with_retry(compose_cmd("up", "-d", *base_targets, profiles=profiles))
@@ -283,7 +292,7 @@ def main() -> int:
         wait_for_service_healthy("postgres", timeout_sec=120)
     if "minio" in svcs:
         wait_for_service_healthy("minio", timeout_sec=90)
-        ensure_minio_buckets(profiles)
+        ensure_minio_buckets()
     if "qdrant" in svcs:
         wait_for_qdrant(env["QDRANT_API_KEY"], timeout_sec=90)
     if "clickhouse" in svcs:
@@ -293,7 +302,6 @@ def main() -> int:
     if "vllm-embedding" in svcs:
         wait_for_service_healthy("vllm-embedding", timeout_sec=300)
 
-    # Bước 2: Bật toàn bộ các service còn lại thuộc profiles được chọn
     run_with_retry(compose_cmd("up", "-d", profiles=profiles))
 
     for ordered_svc, wait_sec in (

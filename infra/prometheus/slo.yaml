@@ -11,9 +11,9 @@ groups:
       - record: day28:agent_availability_1h
         expr: >
           (
-            sum(increase(day28_agent_chats_total{outcome="ok"}[1h]))
+            (sum(increase(day28_agent_chats_total{outcome="ok"}[1h])) or vector(0))
             /
-            clamp_min(sum(increase(day28_agent_chats_total[1h])), 1)
+            (sum(increase(day28_agent_chats_total[1h])) > 0)
           ) or vector(1)
 
       - record: day28:agent_latency_p95_5m
@@ -35,7 +35,7 @@ groups:
     rules:
       # 1. Availability < 99% trong 1 giờ (chỉ xét khi có >= 10 lượt chat/giờ để không báo sai lúc nhàn rỗi)
       - alert: AgentAvailabilitySLOBreach
-        expr: (day28:agent_chats_1h >= 10) and (day28:agent_availability_1h < 0.99)
+        expr: (day28:agent_availability_1h < 0.99) and (day28:agent_chats_1h >= 10)
         for: 1m
         labels:
           severity: critical
@@ -46,7 +46,7 @@ groups:
 
       # 2. Latency p95 > 20s trong 5 phút (chỉ xét khi có >= 5 lượt chat/5m để không báo sai lúc nhàn rỗi)
       - alert: AgentLatencyP95SLOBreach
-        expr: (day28:agent_chats_5m >= 5) and (day28:agent_latency_p95_5m > 20)
+        expr: (day28:agent_latency_p95_5m > 20) and (day28:agent_chats_5m >= 5)
         for: 1m
         labels:
           severity: warning

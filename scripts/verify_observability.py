@@ -214,35 +214,50 @@ def main() -> int:
     ).decode("ascii")
     lf_auth_hdr = {"Authorization": f"Basic {lf_basic}"}
 
-    # Trigger 1 embedding or chat call via LiteLLM so LiteLLM OTel callback pushes a trace to Langfuse
-    agent_vkey = vkeys.get("AGENT_LITELLM_KEY") or env.get("LITELLM_KEY_AGENT", "")
-    if agent_vkey:
-        http_call(
-            "POST",
-            "http://127.0.0.1:28108/v1/embeddings",
-            headers={"Authorization": f"Bearer {agent_vkey}"},
-            json_body={"model": "embed", "input": ["Kiểm tra kết nối trace LiteLLM sang Langfuse"]},
-        )
+    # Trigger 1 embedding call via LiteLLM and assert a BRAND-NEW trace is ingested by Langfuse
+    agent_vkey = env.get("LITELLM_KEY_AGENT") or vkeys.get("AGENT_LITELLM_KEY") or vkeys.get("LITELLM_KEY_AGENT", "")
+    before_ids: set[str] = set()
+    pre_tr_code, pre_tr_body = http_call(
+        "GET",
+        "http://127.0.0.1:28109/api/public/traces?limit=20",
+        headers=lf_auth_hdr,
+    )
+    if pre_tr_code == 200:
+        before_ids = {t.get("id", "") for t in json.loads(pre_tr_body).get("data", []) if t.get("id")}
+
+    emb_code, emb_body = http_call(
+        "POST",
+        "http://127.0.0.1:28108/v1/embeddings",
+        headers={"Authorization": f"Bearer {agent_vkey}"},
+        json_body={"model": "embed", "input": [f"Kiểm tra trace mới LiteLLM -> Langfuse ({now_iso})"]},
+    )
 
     lf_proj_code, lf_proj_body = http_call("GET", "http://127.0.0.1:28109/api/public/projects", headers=lf_auth_hdr)
     lf_tr_code, lf_tr_body = 0, ""
-    trace_count = 0
-    trace_names: list[str] = []
-    for _ in range(5):
-        lf_tr_code, lf_tr_body = http_call("GET", "http://127.0.0.1:28109/api/public/traces?limit=5", headers=lf_auth_hdr)
-        if lf_tr_code == 200:
-            tr_data = json.loads(lf_tr_body).get("data", [])
-            trace_count = len(tr_data)
-            trace_names = [t.get("name", "") for t in tr_data]
-            if trace_count >= 1:
-                break
-        time.sleep(3)
+    new_traces: list[tuple[str, str]] = []
+    if emb_code == 200:
+        for _ in range(7):
+            lf_tr_code, lf_tr_body = http_call(
+                "GET",
+                "http://127.0.0.1:28109/api/public/traces?limit=20",
+                headers=lf_auth_hdr,
+            )
+            if lf_tr_code == 200:
+                tr_data = json.loads(lf_tr_body).get("data", [])
+                new_traces = [
+                    (t.get("name", ""), t.get("id", ""))
+                    for t in tr_data
+                    if t.get("id") and t.get("id") not in before_ids
+                ]
+                if new_traces:
+                    break
+            time.sleep(3)
 
     record(
-        "Langfuse v3 Health, Headless Project Auth & OTel Trace Ingestion",
-        lf_h_code == 200 and lf_proj_code == 200 and lf_tr_code == 200 and trace_count >= 1,
-        f"Health HTTP {lf_h_code} ({lf_h_body.strip()[:80]}) | Projects HTTP {lf_proj_code} | "
-        f"Traces API HTTP {lf_tr_code} | traces={trace_count} {trace_names}",
+        "Langfuse v3 Health, Headless Project Auth & Fresh OTel Trace Ingestion",
+        lf_h_code == 200 and lf_proj_code == 200 and emb_code == 200 and lf_tr_code == 200 and len(new_traces) >= 1,
+        f"Health HTTP {lf_h_code} ({lf_h_body.strip()[:80]}) | Embed HTTP {emb_code} | "
+        f"Projects HTTP {lf_proj_code} | Traces API HTTP {lf_tr_code} | new_traces={new_traces[:5]}",
     )
 
     # 3. Prometheus Scrape Targets (wait up to 15s for initial scrape cycle)
@@ -325,36 +340,53 @@ def main() -> int:
         f"Live Grafana->Prometheus count(up)={live_series_val}",
     )
 
-    # 6. Alert transition test if 'pipeline' container is running (stop -> pending/firing -> start -> recover)
+    # 6. Alert transition test if 'pipeline' container is running (inactive -> pending/firing -> start -> recover)
     if "pipeline" in running_svcs:
-        subprocess.run(
-            ["docker", "compose", "--env-file", str(ENV_PATH), "--env-file", str(LLM_ENV_PATH), "stop", "pipeline"],
-            cwd=ROOT,
-            check=False,
-        )
-        alert_triggered = False
-        for _ in range(5):
-            time.sleep(4)
-            rc2, rb2 = http_call("GET", "http://127.0.0.1:28106/api/v1/rules")
-            if rc2 == 200:
-                for g in json.loads(rb2).get("data", {}).get("groups", []):
-                    for rule in g.get("rules", []):
-                        if rule.get("name") in ("ScrapeDown", "PipelineStalled") and rule.get("state") in (
-                            "pending",
-                            "firing",
-                        ):
-                            alert_triggered = True
-            if alert_triggered:
-                break
-        subprocess.run(
-            ["docker", "compose", "--env-file", str(ENV_PATH), "--env-file", str(LLM_ENV_PATH), "start", "pipeline"],
-            cwd=ROOT,
-            check=False,
-        )
+        def pipeline_scrape_down_state() -> str:
+            rc, rb = http_call("GET", "http://127.0.0.1:28106/api/v1/rules?type=alert")
+            if rc != 200:
+                return "error"
+            for g in json.loads(rb).get("data", {}).get("groups", []):
+                for rule in g.get("rules", []):
+                    if rule.get("name") == "ScrapeDown":
+                        for al in rule.get("alerts", []):
+                            if al.get("labels", {}).get("job") == "pipeline":
+                                return al.get("state", "unknown")
+                        return "inactive"
+            return "missing"
+
+        initial_state = pipeline_scrape_down_state()
+        transitioned = False
+        recovered = False
+        try:
+            subprocess.run(
+                ["docker", "compose", "--env-file", str(ENV_PATH), "--env-file", str(LLM_ENV_PATH), "stop", "pipeline"],
+                cwd=ROOT,
+                check=True,
+            )
+            # Chờ tối thiểu 1 chu kỳ scrape (10s) + 1 chu kỳ evaluation (10s), poll tới 35s
+            for _ in range(7):
+                time.sleep(5)
+                if initial_state == "inactive" and pipeline_scrape_down_state() in ("pending", "firing"):
+                    transitioned = True
+                    break
+        finally:
+            subprocess.run(
+                ["docker", "compose", "--env-file", str(ENV_PATH), "--env-file", str(LLM_ENV_PATH), "start", "pipeline"],
+                cwd=ROOT,
+                check=False,
+            )
+            for _ in range(18):
+                h_code, _ = http_call("GET", "http://127.0.0.1:28116/health")
+                if h_code == 200 and pipeline_scrape_down_state() == "inactive":
+                    recovered = True
+                    break
+                time.sleep(5)
+
         record(
-            "Pipeline Stop/Start Alert Transition (ScrapeDown / PipelineStalled)",
-            alert_triggered,
-            f"Stopped pipeline -> alert transitioned to pending/firing={alert_triggered} -> restarted pipeline.",
+            "Pipeline Stop/Start Alert Transition (ScrapeDown{job='pipeline'})",
+            initial_state == "inactive" and transitioned and recovered,
+            f"initial={initial_state} -> transitioned_to_pending_or_firing={transitioned} -> recovered_inactive={recovered}",
         )
 
     summary = f"\nSUMMARY: {len(logs) - 2 - len(failures)} passed, {len(failures)} failed."
