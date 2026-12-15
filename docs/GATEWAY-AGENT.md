@@ -11,18 +11,16 @@ Phạm vi: LiteLLM, JWT/RBAC, 3 MCP server, agent-api (bộ nhớ, duyệt ngư�
 | `services/agent-api/` | `app.py` (hợp đồng HTTP), `agent.py` (agent, duyệt người, system prompt). |
 | `services/research-agent/` | A2A v1.0 bằng `a2a-sdk` (bật thêm tương thích v0.3); tìm tài liệu qua LiteLLM `/mcp` bằng token vai `research` ttl 120 s. |
 | `services/sandbox-runner/` | chạy Python trong container tạm: không mạng, FS chỉ đọc, `cap_drop ALL`, user 65534, giới hạn pids/RAM/CPU, `/tmp` noexec, timeout 10 s, luôn xóa. |
-| `gateway/litellm/config.yaml` | alias `llm`, `embed`; 3 MCP server sau `/mcp`; callback prometheus + langfuse. |
-| `gateway/litellm/create_keys.py` | đăng ký virtual key có ngân sách (idempotent). |
-| `compose.agents.yml` | 7 service: litellm, mcp-data, mcp-knowledge, mcp-actions, agent-api, research-agent, sandbox-runner. |
+| `infra/litellm/config.yaml` (chung với vai Platform) | phần `mcp_servers`: 3 MCP server sau `/mcp`. Virtual key + quyền MCP do `scripts/up.py` cấp. |
+| `compose.agents.yml` | 6 service, được `docker-compose.yml` nạp qua `include`: mcp-data, mcp-knowledge, mcp-actions, agent-api, research-agent, sandbox-runner. |
 | `tests/unit/` | 31 test: JWT, ma trận quyền, mã R-, MCP kiểm quyền qua HTTP thật, luồng duyệt người, cache tool theo token, giao thức A2A, sandbox (Docker giả). |
 
 Chạy test: `pip install -r services/agent-api/requirements.txt -r services/research-agent/requirements.txt pytest pytest-asyncio` rồi `pytest tests/unit`.
 
 ## Vai Platform cần làm để tích hợp
 
-1. Trong compose chính: `include: [compose.agents.yml]`. Mọi service ở đây thuộc profile `agents`, phải bật cùng `core` (cần postgres).
-2. `init-env` sinh thêm các biến mới trong `.env.example` (`LITELLM_KEY_*` dạng `sk-...`, `LANGFUSE_*`).
-3. `make up`: sau khi litellm healthy, chạy `python gateway/litellm/create_keys.py`.
+Đã xong khi ghép với PR #2: `include: [compose.agents.yml]`, service `litellm` và config dùng chung ở `infra/litellm/`, `up.py` cấp 4 virtual key kèm `object_permission.mcp_servers`.
+Còn lại (vai Observability, PR #3): sinh `LANGFUSE_PUBLIC_KEY`/`LANGFUSE_SECRET_KEY`, thêm callback `langfuse_otel` cho LiteLLM.
 
 ## Giao diện tôi cần từ vai Data
 
@@ -53,9 +51,9 @@ Chạy test: `pip install -r services/agent-api/requirements.txt -r services/res
 
 ## Đã kiểm trên Docker (Postgres giả lập phần vai Data, LiteLLM v1.111.0)
 
-- 6 container healthy; `create_keys.py` chạy lại không hỏng.
+- 6 container healthy; tạo virtual key chạy lại không hỏng.
 - JWT người dùng đi qua LiteLLM `/mcp` tới đúng MCP server; JWT viewer gửi qua gateway vẫn bị MCP chặn `read_erp` (hai lớp quyền).
-- Virtual key mặc định **không thấy MCP server nào**: phải cấp `object_permission.mcp_servers` (đã làm trong `create_keys.py`; key research-agent chỉ thấy `mcp_knowledge`).
+- Virtual key mặc định **không thấy MCP server nào**: phải cấp `object_permission.mcp_servers` (nay do `scripts/up.py` cấp; key research-agent chỉ thấy `mcp_knowledge`).
 - LiteLLM bản này bắt key cho `/metrics/`: đã tắt bằng `require_auth_for_metrics_endpoint: false`. `/metrics` không dấu `/` cuối trả 307.
 - `create_credit_request` gửi 2 lần cùng key -> 1 dòng; khách không tồn tại -> lỗi; viewer -> 403 ở backend; tool lạ -> 404; thread người khác -> 404.
 - Log 5 service không chứa khóa, mật khẩu, JWT.

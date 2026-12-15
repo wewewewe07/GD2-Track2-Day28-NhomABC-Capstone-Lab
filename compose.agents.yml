@@ -1,5 +1,5 @@
-# Phần Gateway + Agent: litellm, mcp-data, mcp-knowledge, mcp-actions, agent-api, research-agent, sandbox-runner.
-# Vai Platform gộp vào compose chính bằng:   include: [compose.agents.yml]
+# Phần Gateway + Agent: mcp-data, mcp-knowledge, mcp-actions, agent-api, research-agent, sandbox-runner.
+# Được docker-compose.yml nạp qua `include`. Service litellm nằm ở docker-compose.yml, config ở infra/litellm/config.yaml.
 # Phụ thuộc service của vai khác: postgres, pipeline, qdrant, vllm-embedding, langfuse-web.
 # Thiếu chúng thì service vẫn lên (restart tự thử lại) nhưng tool tương ứng báo lỗi.
 # Mọi service thuộc profile `agents`: bật cùng `core` (litellm/agent-api cần postgres), vd. --profile core --profile agents.
@@ -22,31 +22,6 @@ x-mcp: &mcp
   healthcheck: *py-health
 
 services:
-  litellm:
-    image: ghcr.io/berriai/litellm:v1.111.0
-    profiles: ["agents"]
-    command: ["--config", "/app/config.yaml", "--port", "4000"]
-    restart: unless-stopped
-    env_file: [.llm.env]                 # LLM_API_KEY, LLM_MODEL: chỉ LiteLLM đọc khóa mô hình
-    environment:
-      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY}
-      DATABASE_URL: postgresql://litellm:${LITELLM_DB_PASSWORD}@postgres:5432/litellm
-      STORE_MODEL_IN_DB: "False"
-      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY}
-      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY}
-      LANGFUSE_OTEL_HOST: http://langfuse-web:3000
-    volumes:
-      - ./gateway/litellm/config.yaml:/app/config.yaml:ro
-    ports: ["127.0.0.1:28108:4000"]
-    mem_limit: 2g
-    networks: [core-net, agents-net, obs-net, models]
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:4000/health/liveliness', timeout=3)"]
-      interval: 10s
-      timeout: 5s
-      retries: 12
-      start_period: 30s
-
   mcp-data:
     <<: *mcp
     command: ["python", "data.py"]
@@ -148,9 +123,10 @@ services:
     networks: [sandbox-net]
     healthcheck: { <<: *py-health, start_period: 120s }   # lần đầu có thể phải pull image sandbox
 
+# Phải giống hệt khai báo trong docker-compose.yml, nếu không `include` báo "conflicts with imported resource".
 networks:
-  core-net: {}
-  agents-net: {}
-  obs-net: {}
-  models: { internal: true }             # vllm-embedding chỉ LiteLLM với tới, không ra Internet
-  sandbox-net: { internal: true }        # chỉ agent-api <-> sandbox-runner (+ Prometheus)
+  core-net: { driver: bridge }
+  agents-net: { driver: bridge }
+  obs-net: { driver: bridge }
+  sandbox-net: { driver: bridge, internal: true }   # chỉ agent-api <-> sandbox-runner (+ Prometheus)
+  models: { driver: bridge, internal: true }        # vllm-embedding chỉ LiteLLM với tới, không ra Internet
