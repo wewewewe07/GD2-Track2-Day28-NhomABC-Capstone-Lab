@@ -1,0 +1,28 @@
+# Optional Core override explicitly permitted by docs/SERVICES.md.
+# Keep the service name and 384-dimensional LiteLLM alias; use TEI on low-RAM CPUs.
+# Requires Docker Compose >= 2.24.4 for !override. Download models first.
+services:
+  vllm-embedding:
+    image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.8
+    command: !override
+      - --model-id
+      - /models/paraphrase-multilingual-MiniLM-L12-v2
+      - --port
+      - '8000'
+      - --max-batch-tokens
+      - '1024'
+      - --max-client-batch-size
+      - '16'
+      - --tokenization-workers
+      - '2'
+      - --auto-truncate
+    mem_limit: 2g
+    environment:
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    healthcheck:
+      test: [CMD, curl, -fsS, 'http://127.0.0.1:8000/health']
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 45s

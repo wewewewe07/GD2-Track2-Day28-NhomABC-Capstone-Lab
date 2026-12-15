@@ -1,5 +1,8 @@
 name: vin-day28
 
+include:
+  - compose.agents.yml   # vai Gateway + Agent: 3 MCP server, agent-api, research-agent, sandbox-runner
+
 x-langfuse-env: &langfuse-common-env
   DATABASE_URL: postgresql://langfuse:${LANGFUSE_DB_PASSWORD}@postgres:5432/langfuse
   SALT: ${LANGFUSE_SALT}

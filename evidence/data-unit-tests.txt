@@ -1,0 +1,6 @@
+Test timestamp: 2026-12-15T19:20:52.365523+07:00
+Python: 3.11.9
+Command: python -m pytest tests/data -q --tb=short --junitxml=evidence/data-unit-tests.xml
+Result: 18 passed; 0 failures, 0 errors, 0 skipped; 22.985 seconds.
+One upstream Starlette/AnyIO deprecation warning; assertions passed.
+Real Delta/DuckDB; external Kafka/Postgres/embedding adapters controlled in offline tests.

@@ -11,4 +11,8 @@ volumes/
 __pycache__/
 *.pyc
 .venv/
+.venv-data/
+data/generated/
+.pytest_cache/
+.docker-data/
 .DS_Store

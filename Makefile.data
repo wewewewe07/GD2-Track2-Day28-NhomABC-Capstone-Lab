@@ -1,0 +1,15 @@
+# After integrating Platform, add `include Makefile.data` to its Makefile.
+PYTHON ?= python
+.PHONY: data-up data-status data-stop data-verify data-bootstrap data-test
+data-up:
+	$(PYTHON) scripts/data/manage.py up
+data-status:
+	$(PYTHON) scripts/data/manage.py status
+data-stop:
+	$(PYTHON) scripts/data/manage.py stop
+data-verify:
+	$(PYTHON) scripts/data/manage.py verify
+data-bootstrap:
+	$(PYTHON) scripts/data/manage.py bootstrap
+data-test:
+	$(PYTHON) -m pytest tests/data -q

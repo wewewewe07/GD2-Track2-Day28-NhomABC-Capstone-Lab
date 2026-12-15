@@ -227,10 +227,6 @@ def ensure_litellm_virtual_keys(env: dict[str, str]) -> None:
         VKEYS_PATH.write_text("\n".join(lines) + "\n", encoding="utf-8")
         chmod_600(VKEYS_PATH)
 
-    create_keys_script = ROOT / "gateway" / "litellm" / "create_keys.py"
-    if create_keys_script.is_file():
-        subprocess.run([sys.executable, str(create_keys_script)], cwd=ROOT, check=True)
-
 
 def ensure_minio_buckets() -> None:
     print("[up] Đảm bảo 3 bucket MinIO (lake, artifacts, langfuse) tồn tại ...")
