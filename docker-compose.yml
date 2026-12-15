@@ -3,7 +3,7 @@ name: vin-day28
 services:
   postgres:
     image: pgvector/pgvector:pg16
-    profiles: ["core"]
+    profiles: ["core", "agents"]
     restart: unless-stopped
     mem_limit: 1g
     command:
@@ -31,7 +31,7 @@ services:
     networks:
       - core-net
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d capstone"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d capstone"]
       interval: 5s
       timeout: 5s
       retries: 15
@@ -95,7 +95,7 @@ services:
       VLLM_CPU_KVCACHE_SPACE: "1"
       DO_NOT_TRACK: "1"
     command:
-      - "/models/paraphrase-multilingual-MiniLM-L12-v2"
+      - "/models/${EMBEDDING_MODEL_DIR:-paraphrase-multilingual-MiniLM-L12-v2}"
       - "--runner"
       - "pooling"
       - "--served-model-name"

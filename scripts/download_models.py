@@ -11,26 +11,37 @@ from pathlib import Path
 from init_env import ENV_PATH, ensure_env, parse_env_file
 
 ROOT = Path(__file__).resolve().parent.parent
-LOCAL_SUBDIR = "paraphrase-multilingual-MiniLM-L12-v2"
+DEFAULT_MODEL_ID = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 
 SKIP_PREFIXES = ("onnx/", "openvino/", ".git")
 SKIP_EXTENSIONS = (".h5", ".ot", ".msgpack", ".onnx", ".onnx_data")
+
+
+def model_subdir(model_id: str) -> str:
+    return model_id.strip().rstrip("/").split("/")[-1]
 
 
 def resolve_target_dir(env: dict[str, str]) -> Path:
     models_root = Path(env.get("MODELS_DIR", "./models"))
     if not models_root.is_absolute():
         models_root = (ROOT / models_root).resolve()
-    return models_root / LOCAL_SUBDIR
+    model_id = env.get("EMBEDDING_MODEL_ID", DEFAULT_MODEL_ID)
+    return models_root / model_subdir(model_id)
 
 
 def is_model_ready(target_dir: Path) -> bool:
+    marker = target_dir / ".complete"
     cfg = target_dir / "config.json"
     weights_st = target_dir / "model.safetensors"
     weights_bin = target_dir / "pytorch_model.bin"
-    return cfg.is_file() and cfg.stat().st_size > 50 and (
-        (weights_st.is_file() and weights_st.stat().st_size > 1_000_000)
-        or (weights_bin.is_file() and weights_bin.stat().st_size > 1_000_000)
+    return (
+        marker.is_file()
+        and cfg.is_file()
+        and cfg.stat().st_size > 50
+        and (
+            (weights_st.is_file() and weights_st.stat().st_size > 1_000_000)
+            or (weights_bin.is_file() and weights_bin.stat().st_size > 1_000_000)
+        )
     )
 
 
@@ -49,7 +60,11 @@ def download_file(url: str, dest: Path) -> None:
             downloaded += len(chunk)
             if total > 10 * 1024 * 1024:
                 pct = downloaded * 100 // total
-                print(f"\r  -> {dest.name}: {downloaded // (1024*1024)} / {total // (1024*1024)} MiB ({pct}%)", end="", flush=True)
+                print(
+                    f"\r  -> {dest.name}: {downloaded // (1024*1024)} / {total // (1024*1024)} MiB ({pct}%)",
+                    end="",
+                    flush=True,
+                )
     if total > 10 * 1024 * 1024:
         print()
     tmp.replace(dest)
@@ -58,14 +73,18 @@ def download_file(url: str, dest: Path) -> None:
 def main() -> int:
     ensure_env()
     env = parse_env_file(ENV_PATH)
-    model_id = env.get("EMBEDDING_MODEL_ID", "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2")
+    model_id = env.get("EMBEDDING_MODEL_ID", DEFAULT_MODEL_ID)
     target_dir = resolve_target_dir(env)
 
     if is_model_ready(target_dir):
         print(f"[models] Mô hình embedding đã sẵn sàng tại: {target_dir}")
         return 0
 
-    print(f"[models] Đang tải mô hình '{model_id}' về '{target_dir}' ...")
+    marker = target_dir / ".complete"
+    if marker.exists():
+        marker.unlink()
+
+    print(f"[models] Đang tải/kiểm tra mô hình '{model_id}' tại '{target_dir}' ...")
     api_url = f"https://huggingface.co/api/models/{model_id}"
     req = urllib.request.Request(api_url, headers={"User-Agent": "vin-day28-models/1.0"})
     with urllib.request.urlopen(req, timeout=30) as resp:
@@ -93,7 +112,9 @@ def main() -> int:
         print(f"[models] Tải {fname} ...")
         download_file(file_url, dest)
 
+    marker.write_text(f"{model_id}\n", encoding="utf-8")
     if not is_model_ready(target_dir):
+        marker.unlink(missing_ok=True)
         print("[models] LỖI: Không tìm thấy config.json hoặc file trọng số sau khi tải.", file=sys.stderr)
         return 1
 

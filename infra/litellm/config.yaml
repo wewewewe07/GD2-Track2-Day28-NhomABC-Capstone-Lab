@@ -3,10 +3,6 @@ model_list:
     litellm_params:
       model: os.environ/LLM_MODEL
       api_key: os.environ/LLM_API_KEY
-    model_info:
-      # Fallback đơn giá theo TROUBLESHOOTING.md để luôn ghi nhận spend kể cả với model OpenRouter/tự chọn
-      input_cost_per_token: 0.0000008
-      output_cost_per_token: 0.000004
 
   - model_name: embed
     litellm_params:
