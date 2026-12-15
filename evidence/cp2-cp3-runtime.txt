@@ -1,0 +1,32 @@
+Timestamp: 2026-12-15T12:23:26.271382+00:00
+Project: day28-data-check (isolated test volumes)
+Embedding backend: TEI CPU 1.8; multilingual MiniLM L12, 384 dims
+No paid chat API invoked.
+
+day28-data-check-pipeline-1 Up About a minute (healthy)
+day28-data-check-register-cdc-1 Exited (0) 25 seconds ago
+day28-data-check-seed-data-1 Exited (0) 27 seconds ago
+day28-data-check-vllm-embedding-1 Up 14 minutes (healthy)
+day28-data-check-airflow-scheduler-1 Up 11 seconds (health: starting)
+day28-data-check-airflow-1 Up 14 minutes (healthy)
+day28-data-check-airflow-init-1 Exited (0) 12 seconds ago
+day28-data-check-litellm-1 Up 13 minutes (healthy)
+day28-data-check-kafka-1 Up 20 minutes (healthy)
+day28-data-check-connect-1 Up 20 minutes (healthy)
+day28-data-check-postgres-1 Up 22 minutes (healthy)
+day28-data-check-qdrant-1 Up 22 minutes
+day28-data-check-minio-1 Up 22 minutes (healthy)
+day28-data-check-pipeline-1 193.7MiB / 2GiB
+day28-data-check-vllm-embedding-1 709.2MiB / 2GiB
+day28-data-check-airflow-scheduler-1 329.3MiB / 1.758GiB
+day28-data-check-airflow-1 678.9MiB / 1.758GiB
+day28-data-check-litellm-1 952.7MiB / 2GiB
+day28-data-check-kafka-1 288.4MiB / 1.172GiB
+day28-data-check-connect-1 460MiB / 1.27GiB
+day28-data-check-postgres-1 155.2MiB / 1GiB
+day28-data-check-qdrant-1 47.68MiB / 1GiB
+day28-data-check-minio-1 334.2MiB / 800MiB
+
+Idempotent startup command: python -X utf8 scripts/data/manage.py up
+Second startup exit code: 0; existing seed, source edits and virtual keys preserved.
+Full Data verification was then rerun and passed (cp2-cp3-data.txt).

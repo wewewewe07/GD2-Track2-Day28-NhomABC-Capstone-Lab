@@ -1,0 +1,6 @@
+Timestamp: 2026-12-15T12:13:04.319093+00:00
+Real Airflow 2.11.1 / LocalExecutor DAG and metadata DB
+
+[PASS] Over-ceiling DAG task states: {"bronze_to_silver": {"state": "success", "task_id": "bronze_to_silver", "try_number": 1}, "cdc_to_bronze": {"state": "success", "task_id": "cdc_to_bronze", "try_number": 1}, "contract_check": {"state": "failed", "task_id": "contract_check", "try_number": 1}, "publish": {"state": "upstream_failed", "task_id": "publish", "try_number": 0}, "silver_to_gold": {"state": "upstream_failed", "task_id": "silver_to_gold", "try_number": 0}}
+[PASS] HTTP 422 failed immediately without retry; published Gold stayed v4
+[PASS] Source repaired, actual DAG succeeded: {"bronze_to_silver": {"state": "success", "task_id": "bronze_to_silver", "try_number": 1}, "cdc_to_bronze": {"state": "success", "task_id": "cdc_to_bronze", "try_number": 1}, "contract_check": {"state": "success", "task_id": "contract_check", "try_number": 1}, "publish": {"state": "success", "task_id": "publish", "try_number": 1}, "silver_to_gold": {"state": "success", "task_id": "silver_to_gold", "try_number": 1}}

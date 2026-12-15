@@ -1,0 +1,36 @@
+apiVersion: v3.0.0
+kind: DataContract
+id: day28-silver
+version: 1.0.0
+checks:
+  - {name: accounts_not_empty, stream: data, sql: 'SELECT CASE WHEN count(*) = 0 THEN 1 ELSE 0 END FROM accounts'}
+  - {name: account_id_unique, stream: data, sql: 'SELECT count(*) - count(DISTINCT id) FROM accounts'}
+  - {name: account_id_valid, stream: data, sql: "SELECT count(*) FROM accounts WHERE id IS NULL OR NOT regexp_full_match(id, 'C-[0-9]+')"}
+  - {name: account_name_required, stream: data, sql: "SELECT count(*) FROM accounts WHERE display_name IS NULL OR trim(display_name) = ''"}
+  - {name: account_region_required, stream: data, sql: "SELECT count(*) FROM accounts WHERE region IS NULL OR trim(region) = ''"}
+  - {name: account_status_domain, stream: data, sql: "SELECT count(*) FROM accounts WHERE status IS NULL OR status NOT IN ('active','paused','pending')"}
+  - {name: account_segment_domain, stream: data, sql: "SELECT count(*) FROM accounts WHERE segment IS NULL OR segment NOT IN ('sme','mid','enterprise')"}
+  - {name: credit_nonnegative, stream: data, sql: 'SELECT count(*) FROM accounts WHERE credit_vnd IS NULL OR credit_vnd < 0'}
+  - {name: credit_segment_ceiling, stream: data, sql: "SELECT count(*) FROM accounts WHERE credit_vnd > CASE segment WHEN 'sme' THEN 400000000 WHEN 'mid' THEN 2000000000 WHEN 'enterprise' THEN 10000000000 END"}
+  - {name: account_timestamp_required, stream: data, sql: 'SELECT count(*) FROM accounts WHERE try_cast(updated_at AS TIMESTAMPTZ) IS NULL'}
+  - {name: orders_not_empty, stream: data, sql: 'SELECT CASE WHEN count(*) = 0 THEN 1 ELSE 0 END FROM orders'}
+  - {name: order_id_unique, stream: data, sql: 'SELECT count(*) - count(DISTINCT id) FROM orders'}
+  - {name: order_id_valid, stream: data, sql: "SELECT count(*) FROM orders WHERE id IS NULL OR NOT regexp_full_match(id, 'O-[0-9]+')"}
+  - {name: order_amount_nonnegative, stream: data, sql: 'SELECT count(*) FROM orders WHERE amount_vnd IS NULL OR amount_vnd < 0'}
+  - {name: order_status_domain, stream: data, sql: "SELECT count(*) FROM orders WHERE status IS NULL OR status NOT IN ('draft','confirmed','paid')"}
+  - {name: order_account_fk, stream: data, sql: 'SELECT count(*) FROM orders o LEFT JOIN accounts a ON a.id = o.account_id WHERE a.id IS NULL'}
+  - {name: requests_not_empty, stream: data, sql: 'SELECT CASE WHEN count(*) = 0 THEN 1 ELSE 0 END FROM credit_requests'}
+  - {name: request_id_unique, stream: data, sql: 'SELECT count(*) - count(DISTINCT id) FROM credit_requests'}
+  - {name: request_id_valid, stream: data, sql: "SELECT count(*) FROM credit_requests WHERE id IS NULL OR NOT regexp_full_match(id, 'R-[0-9]+')"}
+  - {name: request_positive, stream: data, sql: 'SELECT count(*) FROM credit_requests WHERE requested_vnd IS NULL OR requested_vnd <= 0'}
+  - {name: request_reason_required, stream: data, sql: "SELECT count(*) FROM credit_requests WHERE reason IS NULL OR trim(reason) = ''"}
+  - {name: request_status_domain, stream: data, sql: "SELECT count(*) FROM credit_requests WHERE status IS NULL OR status NOT IN ('submitted','approved','rejected')"}
+  - {name: request_account_fk, stream: data, sql: 'SELECT count(*) FROM credit_requests r LEFT JOIN accounts a ON a.id = r.account_id WHERE a.id IS NULL'}
+  - {name: request_key_unique, stream: data, sql: 'SELECT count(*) - count(DISTINCT idempotency_key) FROM credit_requests'}
+  - {name: request_key_required, stream: data, sql: "SELECT count(*) FROM credit_requests WHERE idempotency_key IS NULL OR trim(idempotency_key) = ''"}
+  - {name: document_count, stream: documents, sql: 'SELECT CASE WHEN count(*) < 40 THEN 1 ELSE 0 END FROM documents'}
+  - {name: document_id_unique, stream: documents, sql: 'SELECT count(*) - count(DISTINCT id) FROM documents'}
+  - {name: document_id_valid, stream: documents, sql: "SELECT count(*) FROM documents WHERE id IS NULL OR NOT regexp_full_match(id, 'DOC-[A-Z0-9]+-[0-9]+')"}
+  - {name: document_content_required, stream: documents, sql: "SELECT count(*) FROM documents WHERE content IS NULL OR trim(content) = '' OR title IS NULL OR trim(title) = ''"}
+  - {name: document_role_domain, stream: documents, sql: "SELECT count(*) FROM documents WHERE min_role IS NULL OR min_role NOT IN ('viewer','analyst','admin')"}
+  - {name: document_category_domain, stream: documents, sql: "SELECT count(*) FROM documents WHERE category IS NULL OR category NOT IN ('credit','order','data','ops','privacy','agent','vendor')"}
