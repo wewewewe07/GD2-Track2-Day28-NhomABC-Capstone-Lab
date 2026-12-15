@@ -72,3 +72,26 @@ async def test_viewer_gets_denied_stub():
     result = await run_turn(agent, "viewer:t1", {"messages": [{"role": "user", "content": "đơn hàng và tạo yêu cầu"}]})
     assert result["status"] == "done" and not CALLS
     assert set(result["denied_tools"]) == {"create_credit_request", "read_erp"}
+
+
+async def test_tools_cached_per_token(monkeypatch):
+    import agent
+
+    calls = []
+
+    class FakeClient:
+        def __init__(self, conns):
+            calls.append(conns)
+
+        async def get_tools(self):
+            return [read_erp.model_copy()]
+
+    monkeypatch.setattr(agent, "MultiServerMCPClient", FakeClient)
+    monkeypatch.setenv("LITELLM_KEY", "sk-test")
+    agent._tools_cache.clear()
+    await agent.load_mcp_tools("token-a")
+    await agent.load_mcp_tools("token-a")
+    assert len(calls) == 1  # cùng token -> dùng cache
+    await agent.load_mcp_tools("token-b")
+    assert len(calls) == 2  # token khác -> không dùng chung
+    assert "Bearer token-b" in str(calls[1])

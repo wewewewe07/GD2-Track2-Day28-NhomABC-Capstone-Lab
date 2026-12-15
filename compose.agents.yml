@@ -2,6 +2,7 @@
 # Vai Platform gộp vào compose chính bằng:   include: [compose.agents.yml]
 # Phụ thuộc service của vai khác: postgres, pipeline, qdrant, vllm-embedding, langfuse-web.
 # Thiếu chúng thì service vẫn lên (restart tự thử lại) nhưng tool tương ứng báo lỗi.
+# Mọi service thuộc profile `agents`: bật cùng `core` (litellm/agent-api cần postgres), vd. --profile core --profile agents.
 
 x-py-health: &py-health
   test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
@@ -12,6 +13,7 @@ x-py-health: &py-health
 
 x-mcp: &mcp
   image: vin-day28/mcp:local
+  profiles: ["agents"]
   build: { context: ./services, dockerfile: mcp/Dockerfile }
   restart: unless-stopped
   mem_limit: 384m
@@ -22,6 +24,7 @@ x-mcp: &mcp
 services:
   litellm:
     image: ghcr.io/berriai/litellm:v1.111.0
+    profiles: ["agents"]
     command: ["--config", "/app/config.yaml", "--port", "4000"]
     restart: unless-stopped
     env_file: [.llm.env]                 # LLM_API_KEY, LLM_MODEL: chỉ LiteLLM đọc khóa mô hình
@@ -78,6 +81,7 @@ services:
 
   agent-api:
     image: vin-day28/agent-api:local
+    profiles: ["agents"]
     build: { context: ./services, dockerfile: agent-api/Dockerfile }
     restart: unless-stopped
     read_only: true
@@ -103,11 +107,12 @@ services:
       LANGFUSE_HOST: http://langfuse-web:3000
     ports: ["127.0.0.1:28101:8000"]
     mem_limit: 512m
-    networks: [core-net, agents-net, obs-net]
+    networks: [core-net, agents-net, obs-net, sandbox-net]
     healthcheck: *py-health
 
   research-agent:
     image: vin-day28/research-agent:local
+    profiles: ["agents"]
     build: { context: ./services, dockerfile: research-agent/Dockerfile }
     restart: unless-stopped
     read_only: true
@@ -127,6 +132,7 @@ services:
 
   sandbox-runner:
     image: vin-day28/sandbox-runner:local
+    profiles: ["agents"]
     build: { context: ./services, dockerfile: sandbox-runner/Dockerfile }
     restart: unless-stopped
     read_only: true
@@ -136,12 +142,15 @@ services:
       SANDBOX_IMAGE: python:3.12-slim        # image cố định, người gọi không chọn được
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock   # rủi ro đã biết: xem TROUBLESHOOTING, ghi vào báo cáo
-    mem_limit: 384m                           # không publish cổng: chỉ agent-api gọi qua mạng nội bộ
-    networks: [agents-net, obs-net]
-    healthcheck: *py-health
+    mem_limit: 384m                           # không publish cổng
+    # chỉ mạng nội bộ sandbox-net (không đường ra Internet; image do Docker daemon pull, không qua mạng này).
+    # agent-api gọi vào qua đây; Prometheus phải nối sandbox-net để scrape /metrics.
+    networks: [sandbox-net]
+    healthcheck: { <<: *py-health, start_period: 120s }   # lần đầu có thể phải pull image sandbox
 
 networks:
   core-net: {}
   agents-net: {}
   obs-net: {}
   models: { internal: true }             # vllm-embedding chỉ LiteLLM với tới, không ra Internet
+  sandbox-net: { internal: true }        # chỉ agent-api <-> sandbox-runner (+ Prometheus)

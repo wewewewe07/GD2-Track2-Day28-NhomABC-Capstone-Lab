@@ -5,7 +5,9 @@ Rủi ro đã biết: runner mount docker.sock, ai chiếm được runner là �
 """
 import hmac
 import os
+import threading
 import time
+from contextlib import asynccontextmanager
 
 import docker
 from fastapi import Depends, FastAPI, Header, HTTPException
@@ -16,11 +18,25 @@ from pydantic import BaseModel, Field
 RUNS = Counter("day28_sandbox_runs_total", "Lượt chạy sandbox", ["outcome"])
 IMAGE = os.environ.get("SANDBOX_IMAGE", "python:3.12-slim")
 TIMEOUT = int(os.environ.get("SANDBOX_TIMEOUT", "10"))
+SLOTS = threading.BoundedSemaphore(4)  # tối đa 4 container sandbox chạy cùng lúc
+docker_state: dict = {}
 
-app = FastAPI(title="sandbox-runner")
-client = docker.from_env()
-# gVisor nếu Docker host có (Linux); Docker Desktop macOS/Windows không có -> runc + đủ cờ cứng hóa bên dưới
-RUNTIME = "runsc" if "runsc" in client.info().get("Runtimes", {}) else "runc"
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    # kết nối Docker + pull image lúc khởi động (không lúc import, không trong /run để khỏi quá timeout lượt đầu)
+    client = docker.from_env()
+    try:
+        client.images.get(IMAGE)
+    except docker.errors.ImageNotFound:
+        client.images.pull(IMAGE)
+    docker_state["client"] = client
+    # gVisor nếu Docker host có (Linux); Docker Desktop macOS/Windows không có -> runc + đủ cờ cứng hóa bên dưới
+    docker_state["runtime"] = "runsc" if "runsc" in client.info().get("Runtimes", {}) else "runc"
+    yield
+
+
+app = FastAPI(title="sandbox-runner", lifespan=lifespan)
 
 
 class RunIn(BaseModel):
@@ -33,16 +49,25 @@ def require_token(authorization: str | None = Header(default=None)) -> None:
         raise HTTPException(401, "cần bearer SANDBOX_TOKEN")
 
 
-def run(code: str) -> dict:
+def run(code: str, count: bool = True) -> dict:
+    if not SLOTS.acquire(timeout=TIMEOUT):
+        raise HTTPException(429, "sandbox đang bận, thử lại sau")
     try:
-        client.images.get(IMAGE)
-    except docker.errors.ImageNotFound:
-        client.images.pull(IMAGE)
+        result = _run(code)
+    finally:
+        SLOTS.release()
+    if count:
+        RUNS.labels("timeout" if result["timed_out"] else "ok" if result["exit_code"] == 0 else "error").inc()
+    return result
+
+
+def _run(code: str) -> dict:
+    client, runtime = docker_state["client"], docker_state["runtime"]
     started = time.perf_counter()
     container = client.containers.create(
         IMAGE,
         ["python", "-I", "-c", code],
-        runtime=RUNTIME,
+        runtime=runtime,
         network_mode="none",
         read_only=True,
         cap_drop=["ALL"],
@@ -72,12 +97,11 @@ def run(code: str) -> dict:
             "stdout": container.logs(stdout=True, stderr=False).decode(errors="replace")[:4000],
             "stderr": container.logs(stdout=False, stderr=True).decode(errors="replace")[:2000],
             "oom_killed": bool(container.attrs["State"].get("OOMKilled")),
-            "runtime": container.attrs["HostConfig"].get("Runtime") or RUNTIME,
+            "runtime": container.attrs["HostConfig"].get("Runtime") or runtime,
             "seconds": round(time.perf_counter() - started, 3),
         }
     finally:
         container.remove(force=True)
-    RUNS.labels("timeout" if timed_out else "ok" if exit_code == 0 else "error").inc()
     return result
 
 
@@ -98,5 +122,5 @@ def run_code(body: RunIn):
 
 @app.get("/probe", dependencies=[Depends(require_token)])
 def probe():
-    result = run("import platform; print(platform.release())")
+    result = run("import platform; print(platform.release())", count=False)
     return {"kernel": result["stdout"].strip(), "runtime": result["runtime"]}

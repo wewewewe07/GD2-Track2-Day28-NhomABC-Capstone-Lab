@@ -14,13 +14,13 @@ Phạm vi: LiteLLM, JWT/RBAC, 3 MCP server, agent-api (bộ nhớ, duyệt ngư�
 | `gateway/litellm/config.yaml` | alias `llm`, `embed`; 3 MCP server sau `/mcp`; callback prometheus + langfuse. |
 | `gateway/litellm/create_keys.py` | đăng ký virtual key có ngân sách (idempotent). |
 | `compose.agents.yml` | 7 service: litellm, mcp-data, mcp-knowledge, mcp-actions, agent-api, research-agent, sandbox-runner. |
-| `tests/unit/` | 25 test: JWT, ma trận quyền, mã R-, MCP kiểm quyền qua HTTP thật, luồng duyệt người, giao thức A2A. |
+| `tests/unit/` | 31 test: JWT, ma trận quyền, mã R-, MCP kiểm quyền qua HTTP thật, luồng duyệt người, cache tool theo token, giao thức A2A, sandbox (Docker giả). |
 
 Chạy test: `pip install -r services/agent-api/requirements.txt -r services/research-agent/requirements.txt pytest pytest-asyncio` rồi `pytest tests/unit`.
 
 ## Vai Platform cần làm để tích hợp
 
-1. Trong compose chính: `include: [compose.agents.yml]`.
+1. Trong compose chính: `include: [compose.agents.yml]`. Mọi service ở đây thuộc profile `agents`, phải bật cùng `core` (cần postgres).
 2. `init-env` sinh thêm các biến mới trong `.env.example` (`LITELLM_KEY_*` dạng `sk-...`, `LANGFUSE_*`).
 3. `make up`: sau khi litellm healthy, chạy `python gateway/litellm/create_keys.py`.
 
@@ -39,7 +39,7 @@ Chạy test: `pip install -r services/agent-api/requirements.txt -r services/res
 
 | Thứ cần | Chi tiết |
 |---|---|
-| Prometheus | scrape `agent-api:8000/metrics`, `mcp-data/knowledge/actions:8000/metrics`, `research-agent:8000/metrics`, `sandbox-runner:8000/metrics`, `litellm:4000/metrics/` (có `/` cuối). Đã có: `day28_agent_*`, `day28_sandbox_runs_total`, `day28_a2a_tasks_total`. |
+| Prometheus | scrape `agent-api:8000/metrics`, `mcp-data/knowledge/actions:8000/metrics`, `research-agent:8000/metrics`, `sandbox-runner:8000/metrics` (Prometheus phải nối mạng `sandbox-net`), `litellm:4000/metrics/` (có `/` cuối). Đã có: `day28_agent_*`, `day28_sandbox_runs_total`, `day28_a2a_tasks_total`. |
 | Langfuse | trace `agent-chat`, `session_id = <user>:<thread>`, span cho từng tool; khóa project vào `LANGFUSE_PUBLIC_KEY/SECRET_KEY` |
 
 ## Quyết định thiết kế
@@ -49,7 +49,7 @@ Chạy test: `pip install -r services/agent-api/requirements.txt -r services/res
 - research-agent xem tài liệu ở mức `analyst` (chỉ analyst/admin gọi được nó).
 - `MCP_DIRECT=1` cho agent-api gọi thẳng MCP server, bỏ qua LiteLLM: chỉ để gỡ lỗi, bản nộp để trống.
 - Sandbox dùng `runc` + cờ cứng hóa vì Docker Desktop (Windows/macOS) không có gVisor; runner tự dùng `runsc` nếu máy Linux có. Mất phần cộng gVisor, không mất điểm cơ bản.
-- **Rủi ro đã biết (ghi vào báo cáo):** sandbox-runner mount `docker.sock` và chạy root: ai chiếm được runner là điều khiển được Docker host. Giảm thiểu: không publish cổng, cần bearer token, người gọi không chọn được image/mount/mạng/runtime. Chưa giới hạn số lần chạy đồng thời.
+- **Rủi ro đã biết (ghi vào báo cáo):** sandbox-runner mount `docker.sock` và chạy root: ai chiếm được runner là điều khiển được Docker host. Giảm thiểu: không publish cổng, cần bearer token, người gọi không chọn được image/mount/mạng/runtime. Tối đa 4 container sandbox chạy cùng lúc (quá thì 429).
 
 ## Đã kiểm trên Docker (Postgres giả lập phần vai Data, LiteLLM v1.111.0)
 

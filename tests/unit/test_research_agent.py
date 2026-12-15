@@ -32,6 +32,7 @@ def client():
 async def test_card_public_and_post_needs_token(client):
     card = (await client.get("/.well-known/agent-card.json")).json()
     assert card["name"] == "research-agent" and card["skills"][0]["id"] == "policy-research"
+    assert card["url"] == card["supportedInterfaces"][0]["url"]
     assert (await client.post("/", json=_send("x"))).status_code == 401
     assert (await client.post("/", json=_send("x"), headers={"Authorization": "Bearer sai"})).status_code == 401
 

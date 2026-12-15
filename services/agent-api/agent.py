@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import re
+import time
 import uuid
 
 import httpx
@@ -17,6 +18,8 @@ from auth import DENIED, allowed
 MCP_SERVERS = ("mcp_data", "mcp_knowledge", "mcp_actions")
 ACCOUNT_RE = re.compile(r"^C-\d+$")
 DENY_PREFIX = "TỪ CHỐI"
+TOOLS_TTL = 300  # giây
+_tools_cache: dict[str, tuple[float, dict]] = {}
 
 SYSTEM_PROMPT = """Bạn là trợ lý dữ liệu nội bộ của một nhà phân phối thiết bị văn phòng. Luôn trả lời bằng tiếng Việt, ngắn gọn, chính xác.
 
@@ -81,7 +84,15 @@ def as_json(result):
 
 
 async def load_mcp_tools(user_token: str) -> dict[str, BaseTool]:
-    """Danh sách tool lấy qua LiteLLM /mcp; JWT người dùng được chuyển tiếp cho TỪNG MCP server."""
+    """Danh sách tool lấy qua LiteLLM /mcp; JWT người dùng được chuyển tiếp cho TỪNG MCP server.
+
+    Cache 5 phút theo TỪNG token (không theo vai trò): tool giữ JWT trong header nên không dùng chung giữa người dùng.
+    Token hết hạn bị chặn ở bước verify trước khi tới đây.
+    """
+    now = time.monotonic()
+    hit = _tools_cache.get(user_token)
+    if hit and hit[0] > now:
+        return hit[1]
     if os.environ.get("MCP_DIRECT") == "1":
         # shortcut: gọi thẳng MCP server khi gỡ lỗi chuyển tiếp header của LiteLLM; nộp bài để trống (đi qua gateway)
         conns = {
@@ -97,12 +108,15 @@ async def load_mcp_tools(user_token: str) -> dict[str, BaseTool]:
         headers |= {f"x-mcp-{s}-authorization": f"Bearer {user_token}" for s in MCP_SERVERS}
         url = f"{os.environ.get('LITELLM_URL', 'http://litellm:4000')}/mcp/"
         conns = {"gateway": {"transport": "streamable_http", "url": url, "headers": headers}}
-    # shortcut: tải danh sách tool mỗi lượt (thêm ~1 round-trip); cần nhanh hơn thì cache theo vai trò ~5 phút
     tools = await MultiServerMCPClient(conns).get_tools()
     for t in tools:
         t.name = short_name(t.name)
         t.handle_tool_error = True  # lỗi tool -> trả cho mô hình, không làm sập lượt chat
-    return {t.name: t for t in tools}
+    for token in [k for k, (expires, _) in _tools_cache.items() if expires <= now]:
+        del _tools_cache[token]
+    result = {t.name: t for t in tools}
+    _tools_cache[user_token] = (now + TOOLS_TTL, result)
+    return result
 
 
 @tool

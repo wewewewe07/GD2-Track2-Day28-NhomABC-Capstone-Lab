@@ -58,7 +58,11 @@ async def describe_dataset(ctx: Context, name: str | None = None) -> dict:
     if name and name not in DATASETS:
         raise ValueError(f"dataset lạ: {name}. Có: {', '.join(DATASETS)}")
     datasets = {k: v for k, v in DATASETS.items() if not name or k == name}
-    return {"datasets": datasets, "delta_tables": await _pipeline("/tables")}
+    try:
+        tables = await _pipeline("/tables")
+    except httpx.HTTPError as e:  # pipeline chưa lên: vẫn trả mô tả tĩnh
+        tables = {"error": f"pipeline chưa sẵn sàng: {type(e).__name__}"}
+    return {"datasets": datasets, "delta_tables": tables}
 
 
 @mcp.tool()
