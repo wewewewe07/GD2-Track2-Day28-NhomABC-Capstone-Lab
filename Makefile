@@ -1,7 +1,7 @@
 PYTHON ?= $(shell command -v python3 2>/dev/null || echo python)
 COMPOSE = docker compose --env-file .env --env-file .llm.env
 
-.PHONY: init-env models up up-core verify test stop status
+.PHONY: init-env models up up-core up-obs verify verify-core verify-obs test stop status
 
 init-env:
 	$(PYTHON) scripts/init_env.py
@@ -15,16 +15,23 @@ up: init-env
 up-core: init-env
 	$(PYTHON) scripts/up.py --profile core
 
-verify: init-env
+up-obs: init-env
+	$(PYTHON) scripts/up.py --profile core --profile observability
+
+verify-core: init-env
 	$(PYTHON) scripts/verify_core.py
 
-test: init-env
-	@if [ -f tests/run_acceptance.py ]; then \
-		$(PYTHON) tests/run_acceptance.py; \
-	else \
-		echo "[test] Bộ acceptance test 10 cases sẽ được hoàn thiện ở chặng Agent; hiện chạy verify hạ tầng Core..."; \
-		$(PYTHON) scripts/verify_core.py; \
+verify-obs: init-env
+	$(PYTHON) scripts/verify_observability.py
+
+verify: init-env
+	$(PYTHON) scripts/verify_core.py
+	@if $(COMPOSE) --profile core --profile observability ps --status running --services 2>/dev/null | grep -q prometheus; then \
+		$(PYTHON) scripts/verify_observability.py; \
 	fi
+
+test: init-env
+	$(PYTHON) tests/run_acceptance.py
 
 stop:
 	@if [ -f .env ] && [ -f .llm.env ]; then \

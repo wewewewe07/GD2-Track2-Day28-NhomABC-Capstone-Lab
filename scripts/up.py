@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Idempotent orchestrator for bringing up services, initializing MinIO buckets & LiteLLM virtual keys."""
+"""Idempotent orchestrator for bringing up services across Core, Data, Agents, and Observability profiles."""
 from __future__ import annotations
 
 import argparse
@@ -48,6 +48,18 @@ def run_with_retry(cmd: list[str], retries: int = 3) -> None:
             raise subprocess.CalledProcessError(res.returncode, cmd)
         print(f"[up] Lệnh thất bại tạm thời (lần {attempt}/{retries}), thử lại sau 3s ...")
         time.sleep(3)
+
+
+def defined_services(profiles: list[str]) -> set[str]:
+    res = subprocess.run(
+        compose_cmd("config", "--services", profiles=profiles),
+        cwd=ROOT,
+        text=True,
+        capture_output=True,
+    )
+    if res.returncode != 0:
+        return set()
+    return {ln.strip() for ln in res.stdout.splitlines() if ln.strip()}
 
 
 def get_container_health(service: str) -> str:
@@ -165,10 +177,8 @@ def upsert_virtual_key(
         if code != 404:
             raise RuntimeError(f"LiteLLM /key/info cho '{alias}' lỗi bất thường (HTTP {code}): {body}")
 
-    # Chỉ đến đây khi desired_key chắc chắn 404 hoặc chưa có desired_key.
     existing_by_alias = find_keys_by_alias(base_url, master_key, alias)
     if existing_by_alias and not desired_key.startswith("sk-"):
-        # Không có key cố định trong .env -> cập nhật đúng token đã có theo alias, không tạo trùng
         existing_token = existing_by_alias[0]["token"]
         u_code, u_body = litellm_api(base_url, master_key, "POST", "/key/update", {"key": existing_token, **payload})
         if u_code != 200:
@@ -218,36 +228,7 @@ def ensure_litellm_virtual_keys(env: dict[str, str]) -> None:
         chmod_600(VKEYS_PATH)
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description="Bring up vin-day28 stack idempotently.")
-    parser.add_argument(
-        "--profile",
-        action="append",
-        dest="profiles",
-        help="Docker Compose profile(s) to start (default: core,data,agents,observability).",
-    )
-    args = parser.parse_args()
-
-    ensure_env()
-    env = parse_env_file(ENV_PATH)
-
-    target_model_dir = resolve_target_dir(env)
-    if not is_model_ready(target_model_dir):
-        rc = download_models_main()
-        if rc != 0:
-            return rc
-
-    profiles = args.profiles or [p.strip() for p in env.get("COMPOSE_PROFILES", "core").split(",") if p.strip()]
-    if "core" not in profiles:
-        profiles = ["core", *profiles]
-
-    print(f"[up] Khởi động Docker Compose project 'vin-day28' (profiles: {', '.join(profiles)}) ...")
-
-    run_with_retry(compose_cmd("up", "-d", "postgres", "minio", "qdrant", "vllm-embedding", profiles=profiles))
-    wait_for_service_healthy("postgres", timeout_sec=120)
-    wait_for_service_healthy("minio", timeout_sec=90)
-    wait_for_qdrant(env["QDRANT_API_KEY"], timeout_sec=90)
-
+def ensure_minio_buckets() -> None:
     print("[up] Đảm bảo 3 bucket MinIO (lake, artifacts, langfuse) tồn tại ...")
     mc_cmd = compose_cmd(
         "exec",
@@ -263,17 +244,81 @@ def main() -> int:
     for attempt in range(1, 7):
         res = run(mc_cmd, check=False)
         if res.returncode == 0:
-            break
-        if attempt == 6:
-            raise RuntimeError("Không thể khởi tạo bucket MinIO sau 6 lần thử.")
+            return
         time.sleep(2)
+    raise RuntimeError("Không thể khởi tạo bucket MinIO sau 6 lần thử.")
 
-    wait_for_service_healthy("vllm-embedding", timeout_sec=300)
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Bring up vin-day28 stack idempotently.")
+    parser.add_argument(
+        "--profile",
+        action="append",
+        dest="profiles",
+        help="Docker Compose profile(s) to start (default: COMPOSE_PROFILES from .env).",
+    )
+    args = parser.parse_args()
+
+    ensure_env()
+    env = parse_env_file(ENV_PATH)
+
+    profiles = args.profiles or [p.strip() for p in env.get("COMPOSE_PROFILES", "core").split(",") if p.strip()]
+    if "core" not in profiles:
+        profiles = ["core", *profiles]
+
+    svcs = defined_services(profiles)
+    print(f"[up] Khởi động Docker Compose project 'vin-day28' (profiles: {', '.join(profiles)}) ...")
+
+    if "vllm-embedding" in svcs:
+        target_model_dir = resolve_target_dir(env)
+        if not is_model_ready(target_model_dir):
+            rc = download_models_main()
+            if rc != 0:
+                return rc
+
+    if "sandbox-runner" in svcs:
+        print("[up] Đảm bảo image 'python:3.12-slim' cho sandbox-runner đã có sẵn ...")
+        run_with_retry(["docker", "pull", "python:3.12-slim"])
+
+    base_targets = [s for s in ("postgres", "minio", "qdrant", "vllm-embedding", "clickhouse", "redis") if s in svcs]
+    if base_targets:
+        run_with_retry(compose_cmd("up", "-d", *base_targets, profiles=profiles))
+
+    if "postgres" in svcs:
+        wait_for_service_healthy("postgres", timeout_sec=120)
+    if "minio" in svcs:
+        wait_for_service_healthy("minio", timeout_sec=90)
+        ensure_minio_buckets()
+    if "qdrant" in svcs:
+        wait_for_qdrant(env["QDRANT_API_KEY"], timeout_sec=90)
+    if "clickhouse" in svcs:
+        wait_for_service_healthy("clickhouse", timeout_sec=150)
+    if "redis" in svcs:
+        wait_for_service_healthy("redis", timeout_sec=60)
+    if "vllm-embedding" in svcs:
+        wait_for_service_healthy("vllm-embedding", timeout_sec=300)
 
     run_with_retry(compose_cmd("up", "-d", profiles=profiles))
-    wait_for_service_healthy("litellm", timeout_sec=180)
 
-    ensure_litellm_virtual_keys(env)
+    for ordered_svc, wait_sec in (
+        ("langfuse-worker", 180),
+        ("langfuse-web", 240),
+        ("litellm", 180),
+        ("prometheus", 120),
+        ("grafana", 120),
+        ("pipeline", 180),
+        ("mcp-data", 120),
+        ("mcp-knowledge", 120),
+        ("mcp-actions", 120),
+        ("research-agent", 120),
+        ("sandbox-runner", 120),
+        ("agent-api", 180),
+    ):
+        if ordered_svc in svcs:
+            wait_for_service_healthy(ordered_svc, timeout_sec=wait_sec)
+
+    if "litellm" in svcs:
+        ensure_litellm_virtual_keys(env)
 
     print("[up] Hoàn tất! Hệ thống đã sẵn sàng.")
     return 0
